@@ -1,0 +1,404 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>السلة — إتمام الطلب والدفع الآمن | فلاح ماركت</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary-soft': '#E8F3EA',
+        'on-primary-soft': '#0E6E2B',
+        'warning-soft': '#FEF3C7',
+        'on-warning-soft': '#92400E',
+        'success': '#0E6E2B',
+        'on-success': '#FFFFFF',
+        'light-primary': '#0E6E2B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#00531D',
+        'light-on-primary-container': '#95EE9B',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#812542',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9F3D59',
+        'light-on-tertiary-container': '#FFCDD6',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAF7',
+        'light-on-background': '#181C1B',
+        'light-surface': '#F7FAF7',
+        'light-surface-dim': '#D8DBD8',
+        'light-surface-bright': '#F7FAF7',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F1',
+        'light-surface-container': '#ECEFEC',
+        'light-surface-container-high': '#E6E9E6',
+        'light-surface-container-highest': '#E0E3E0',
+        'light-on-surface': '#181C1B',
+        'light-surface-variant': '#DBE6D6',
+        'light-on-surface-variant': '#3F493E',
+        'light-outline': '#6F7A6D',
+        'light-outline-variant': '#BFCABB',
+        'light-inverse-surface': '#2D3130',
+        'light-inverse-on-surface': '#EEF1EE',
+        'light-inverse-primary': '#82DA89',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#82DA89',
+        'dark-on-primary': '#003911',
+        'dark-primary-container': '#0E6E2B',
+        'dark-on-primary-container': '#95EE9B',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#FFB1C1',
+        'dark-on-tertiary': '#620B2B',
+        'dark-tertiary-container': '#9F3D59',
+        'dark-on-tertiary-container': '#FFCDD6',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101413',
+        'dark-on-background': '#E0E3E0',
+        'dark-surface': '#101413',
+        'dark-surface-dim': '#101413',
+        'dark-surface-bright': '#363A38',
+        'dark-surface-container-lowest': '#0B0F0E',
+        'dark-surface-container-low': '#181C1B',
+        'dark-surface-container': '#1C201F',
+        'dark-surface-container-high': '#272B29',
+        'dark-surface-container-highest': '#323634',
+        'dark-on-surface': '#E0E3E0',
+        'dark-surface-variant': '#3F493E',
+        'dark-on-surface-variant': '#BFCABB',
+        'dark-outline': '#899486',
+        'dark-outline-variant': '#3F493E',
+        'dark-inverse-surface': '#E0E3E0',
+        'dark-inverse-on-surface': '#2D3130',
+        'dark-inverse-primary': '#0D6D2A',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Cairo"', 'sans-serif'],
+        'headline': ['"Cairo"', 'sans-serif'],
+        'title': ['"Cairo"', 'sans-serif'],
+        'body': ['"Cairo"', 'sans-serif'],
+        'label': ['"Cairo"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body min-h-[884px] flex justify-center" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+  <div class="relative w-full max-w-[390px] min-h-[884px] bg-light-surface flex flex-col overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Background: Cart Screen (fellah_market_7) -->
+    <header class="bg-light-surface-container-lowest px-gutter-md py-3 flex items-center justify-between border-b border-light-surface-container">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-10 h-10 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">agriculture</span>
+        </div>
+        <div>
+          <p class="font-headline text-title-md text-light-primary leading-tight" data-design-text-token="title-md">فلاح ماركت</p>
+          <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">معاً نحو فلاحة أفضل</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-9 h-9 rounded-full bg-light-surface-container-low flex items-center justify-center text-light-on-surface">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">notifications</span>
+        </span>
+        <span class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">person</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="px-gutter-md py-gutter-md flex flex-col gap-gutter-md opacity-60 pointer-events-none select-none" aria-hidden="true">
+      <div class="bg-light-primary text-light-on-primary rounded-full px-gutter-md py-2.5 flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-title-md">shopping_cart</span>
+          <span class="font-title text-title-md">سلة التسوق</span>
+        </div>
+        <span class="px-gutter-sm py-0.5 rounded-full bg-light-primary-container text-light-on-primary text-label-sm">4 منتجات</span>
+      </div>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/50 flex items-center justify-between">
+        <div>
+          <h3 class="font-title text-title-md text-light-on-surface">طماطم طازجة</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">جودة عالية من المزارع المحلية</p>
+          <p class="font-label text-label-lg text-light-primary mt-1 tabular-nums">21.00 درهم</p>
+        </div>
+        <div class="w-16 h-16 rounded-md bg-primary-soft flex items-center justify-center text-on-primary-soft">
+          <span class="material-symbols-outlined text-headline-lg">eco</span>
+        </div>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/50 flex items-center justify-between">
+        <div>
+          <h3 class="font-title text-title-md text-light-on-surface">بطاطس طازجة</h3>
+          <p class="font-body text-body-sm text-light-on-surface-variant">من أفضل المحاصيل المعتمدة</p>
+          <p class="font-label text-label-lg text-light-primary mt-1 tabular-nums">21.60 درهم</p>
+        </div>
+        <div class="w-16 h-16 rounded-md bg-warning-soft flex items-center justify-center text-on-warning-soft">
+          <span class="material-symbols-outlined text-headline-lg">nutrition</span>
+        </div>
+      </article>
+    </main>
+
+    <!-- Modal Scrim -->
+    <div class="absolute inset-0 bg-light-scrim/50 z-10 flex flex-col justify-end">
+
+      <!-- Bottom Sheet Modal: إتمام الطلب والدفع الآمن -->
+      <section role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title" class="w-full bg-light-surface-container-lowest rounded-t-xl shadow-2xl border-t border-light-outline-variant/40 flex flex-col max-h-[795px]" data-stitch-vh="max-h-[795px]===max-h-[90vh]">
+        <!-- Drag Handle -->
+        <div class="flex justify-center pt-2.5 pb-1">
+          <span class="w-10 h-1 rounded-full bg-light-outline-variant"></span>
+        </div>
+
+        <!-- Modal Header -->
+        <header class="px-gutter-lg py-gutter-sm flex items-center justify-between border-b border-light-surface-container">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-9 h-9 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">verified_user</span>
+            </span>
+            <div>
+              <h1 id="checkout-modal-title" class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">إتمام الطلب والدفع الآمن</h1>
+              <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">راجع طلبك واختر وسيلة الدفع المناسبة</p>
+            </div>
+          </div>
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="إغلاق النافذة" class="w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface flex items-center justify-center hover:bg-light-surface-container transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+          </button>
+        </header>
+
+        <!-- Scrollable Body -->
+        <div class="px-gutter-lg py-gutter-md overflow-y-auto flex flex-col gap-gutter-md">
+
+          <!-- Order Summary Card -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-low rounded-lg p-gutter-md border border-light-outline-variant/50 flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">ملخص الطلب</h2>
+              <span class="px-gutter-sm py-0.5 rounded-full bg-primary-soft text-on-primary-soft font-label text-label-sm" data-design-text-token="label-sm">4 منتجات</span>
+            </header>
+
+            <ul class="flex flex-col gap-1.5 py-1 border-y border-light-outline-variant/40">
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="text-light-on-surface" data-design-text-token="body-sm">طماطم طازجة <span class="text-light-on-surface-variant">(×1 كغ)</span></span>
+                <span class="font-label text-label-md text-light-on-surface tabular-nums" data-design-text-token="label-md">21.00 درهم</span>
+              </li>
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="text-light-on-surface" data-design-text-token="body-sm">بطاطس طازجة <span class="text-light-on-surface-variant">(×2 كغ)</span></span>
+                <span class="font-label text-label-md text-light-on-surface tabular-nums" data-design-text-token="label-md">21.60 درهم</span>
+              </li>
+              <li class="flex items-center justify-between font-body text-body-sm">
+                <span class="text-light-on-surface" data-design-text-token="body-sm">برتقال محلي <span class="text-light-on-surface-variant">(×1 كغ)</span></span>
+                <span class="font-label text-label-md text-light-on-surface tabular-nums" data-design-text-token="label-md">11.20 درهم</span>
+              </li>
+            </ul>
+
+            <div class="flex flex-col gap-1">
+              <div class="flex items-center justify-between font-body text-body-sm text-light-on-surface-variant">
+                <span data-design-text-token="body-sm">رسوم التوصيل السريع</span>
+                <span class="tabular-nums" data-design-text-token="body-sm">15.00 درهم</span>
+              </div>
+              <div class="flex items-center justify-between pt-1">
+                <span class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">المجموع الإجمالي</span>
+                <span class="font-headline text-title-lg text-light-primary tabular-nums" data-design-text-token="title-lg">68.80 درهم</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Payment Methods -->
+          <div class="flex flex-col gap-gutter-sm">
+            <h2 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">طريقة الدفع</h2>
+
+            <div class="flex flex-col gap-gutter-sm" role="radiogroup" aria-label="طرق الدفع">
+              <!-- Option 1: Cash on Delivery -->
+              <button type="button" data-payment="cod" onclick="selectPayment(&#39;cod&#39;)" class="payment-option w-full text-right bg-primary-soft/50 border-2 border-light-primary rounded-lg p-3 flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">payments</span>
+                  </span>
+                  <div>
+                    <p class="font-title text-label-lg text-light-on-surface" data-design-text-token="label-lg">الدفع عند الاستلام</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">ادفع نقداً للموزع عند وصول الطلب</p>
+                  </div>
+                </div>
+                <span class="payment-check material-symbols-outlined text-light-primary text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+              </button>
+
+              <!-- Option 2: Bank Card -->
+              <button type="button" data-payment="card" onclick="selectPayment(&#39;card&#39;)" class="payment-option w-full text-right bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-center">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">credit_card</span>
+                  </span>
+                  <div>
+                    <p class="font-title text-label-lg text-light-on-surface" data-design-text-token="label-lg">بطاقة بنكية</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Visa / Mastercard / CMI مشفر</p>
+                  </div>
+                </div>
+                <span class="payment-check material-symbols-outlined text-light-outline text-title-lg" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+
+              <!-- Option 3: Bank Transfer -->
+              <button type="button" data-payment="transfer" onclick="selectPayment(&#39;transfer&#39;)" class="payment-option w-full text-right bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3 flex items-center justify-between gap-gutter-sm transition-colors duration-state-change ease-state-change">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-center">
+                    <span class="material-symbols-outlined text-title-md" aria-hidden="true">account_balance</span>
+                  </span>
+                  <div>
+                    <p class="font-title text-label-lg text-light-on-surface" data-design-text-token="label-lg">تحويل بنكي</p>
+                    <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">تحويل مباشر إلى حساب التعاونية</p>
+                  </div>
+                </div>
+                <span class="payment-check material-symbols-outlined text-light-outline text-title-lg" aria-hidden="true">radio_button_unchecked</span>
+              </button>
+            </div>
+
+            <!-- Dynamic Detail Box for Card / Transfer -->
+            <div id="payment-card-info" hidden class="rounded-DEFAULT bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center justify-between">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-light-primary text-title-md" aria-hidden="true">lock</span>
+                <span class="font-mono text-mono-md text-light-on-surface tabular-nums" data-design-text-token="mono-md">•••• 4829</span>
+              </div>
+              <span class="font-label text-label-sm text-light-primary" data-design-text-token="label-sm">بطاقة محفوظة</span>
+            </div>
+
+            <div id="payment-transfer-info" hidden class="rounded-DEFAULT bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-1">
+              <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">رقم الحساب البنكي (RIB)</span>
+              <span class="font-mono text-mono-md text-light-on-surface tabular-nums" dir="ltr" data-design-text-token="mono-md">230 810 00451290001234 88</span>
+            </div>
+          </div>
+
+          <!-- Delivery Address Field -->
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">عنوان التوصيل</span>
+              <span class="font-label text-label-sm text-light-primary" data-design-text-token="label-sm">تغيير العنوان</span>
+            </div>
+            <div class="relative flex items-center">
+              <span class="absolute right-3 text-light-primary pointer-events-none" aria-hidden="true">
+                <span class="material-symbols-outlined text-title-md">location_on</span>
+              </span>
+              <input type="text" value="حي الرياض، زنقة 14، رقم 8، مراكش" class="w-full rounded-DEFAULT border border-light-outline-variant bg-light-surface-container-lowest pr-10 pl-gutter-md py-2.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 focus:outline-none">
+            </div>
+          </label>
+
+        </div>
+
+        <!-- Sticky Footer CTA -->
+        <footer class="px-gutter-lg py-gutter-md border-t border-light-surface-container bg-light-surface-container-lowest flex flex-col gap-gutter-xs">
+          <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full py-3.5 px-gutter-lg rounded-full bg-light-primary text-light-on-primary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:bg-light-primary-container active:scale-95 transition-colors duration-state-change ease-state-change shadow-sm">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-lg">تأكيد الطلب • 68.80 درهم</span>
+          </button>
+          <p class="text-center font-body text-body-sm text-light-on-surface-variant flex items-center justify-center gap-1" data-design-text-token="body-sm">
+            <span class="material-symbols-outlined text-label-md text-light-primary" aria-hidden="true">shield</span>
+            معاملة آمنة ومحمية 100% عبر فلاح ماركت
+          </p>
+        </footer>
+      </section>
+
+    </div>
+
+  </div>
+
+  <script>
+    function selectPayment(method) {
+      document.querySelectorAll('.payment-option').forEach(btn => {
+        const isSelected = btn.getAttribute('data-payment') === method;
+        const icon = btn.querySelector('.payment-check');
+        if (isSelected) {
+          btn.classList.remove('bg-light-surface-container-lowest', 'border', 'border-light-outline-variant');
+          btn.classList.add('bg-primary-soft/50', 'border-2', 'border-light-primary');
+          icon.textContent = 'check_circle';
+          icon.classList.remove('text-light-outline');
+          icon.classList.add('text-light-primary');
+          icon.style.fontVariationSettings = "'FILL' 1";
+        } else {
+          btn.classList.remove('bg-primary-soft/50', 'border-2', 'border-light-primary');
+          btn.classList.add('bg-light-surface-container-lowest', 'border', 'border-light-outline-variant');
+          icon.textContent = 'radio_button_unchecked';
+          icon.classList.remove('text-light-primary');
+          icon.classList.add('text-light-outline');
+          icon.style.fontVariationSettings = "'FILL' 0";
+        }
+      });
+
+      document.getElementById('payment-card-info').hidden = method !== 'card';
+      document.getElementById('payment-transfer-info').hidden = method !== 'transfer';
+    }
+  </script>
+
+
+</body></html>

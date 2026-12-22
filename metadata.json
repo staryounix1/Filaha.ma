@@ -1,0 +1,6 @@
+{
+  "name": "فلاح ماركت",
+  "description": "سوق فلاحي مغربي رقمي يربط الفلاحين والتعاونيات بالمستهلكين وتجار الجملة مباشرة",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,264 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>إضافة محصول — المعاينة والنشر والحذف | فلاح ماركت</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary-soft': '#E8F3EA',
+        'on-primary-soft': '#0E6E2B',
+        'warning-soft': '#FEF3C7',
+        'on-warning-soft': '#92400E',
+        'success': '#0E6E2B',
+        'on-success': '#FFFFFF',
+        'light-primary': '#0E6E2B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#00531D',
+        'light-on-primary-container': '#95EE9B',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#812542',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9F3D59',
+        'light-on-tertiary-container': '#FFCDD6',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAF7',
+        'light-on-background': '#181C1B',
+        'light-surface': '#F7FAF7',
+        'light-surface-dim': '#D8DBD8',
+        'light-surface-bright': '#F7FAF7',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F1',
+        'light-surface-container': '#ECEFEC',
+        'light-surface-container-high': '#E6E9E6',
+        'light-surface-container-highest': '#E0E3E0',
+        'light-on-surface': '#181C1B',
+        'light-surface-variant': '#DBE6D6',
+        'light-on-surface-variant': '#3F493E',
+        'light-outline': '#6F7A6D',
+        'light-outline-variant': '#BFCABB',
+        'light-inverse-surface': '#2D3130',
+        'light-inverse-on-surface': '#EEF1EE',
+        'light-inverse-primary': '#82DA89',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#82DA89',
+        'dark-on-primary': '#003911',
+        'dark-primary-container': '#0E6E2B',
+        'dark-on-primary-container': '#95EE9B',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#FFB1C1',
+        'dark-on-tertiary': '#620B2B',
+        'dark-tertiary-container': '#9F3D59',
+        'dark-on-tertiary-container': '#FFCDD6',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101413',
+        'dark-on-background': '#E0E3E0',
+        'dark-surface': '#101413',
+        'dark-surface-dim': '#101413',
+        'dark-surface-bright': '#363A38',
+        'dark-surface-container-lowest': '#0B0F0E',
+        'dark-surface-container-low': '#181C1B',
+        'dark-surface-container': '#1C201F',
+        'dark-surface-container-high': '#272B29',
+        'dark-surface-container-highest': '#323634',
+        'dark-on-surface': '#E0E3E0',
+        'dark-surface-variant': '#3F493E',
+        'dark-on-surface-variant': '#BFCABB',
+        'dark-outline': '#899486',
+        'dark-outline-variant': '#3F493E',
+        'dark-inverse-surface': '#E0E3E0',
+        'dark-inverse-on-surface': '#2D3130',
+        'dark-inverse-primary': '#0D6D2A',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Cairo"', 'sans-serif'],
+        'headline': ['"Cairo"', 'sans-serif'],
+        'title': ['"Cairo"', 'sans-serif'],
+        'body': ['"Cairo"', 'sans-serif'],
+        'label': ['"Cairo"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body min-h-[884px] flex justify-center" data-stitch-vh="min-h-[884px]===min-h-screen">
+  <div class="relative w-full max-w-[390px] min-h-[884px] bg-light-surface flex flex-col overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Background: Add Crop (fellah_market_2) -->
+    <header class="bg-light-surface-container-lowest px-gutter-md py-3 flex items-center justify-between border-b border-light-surface-container">
+      <p class="font-headline text-title-md text-light-primary" data-design-text-token="title-md">إضافة محصول جديد</p>
+    </header>
+
+    <!-- Scrim -->
+    <div class="absolute inset-0 bg-light-scrim/50 z-10 flex flex-col justify-end">
+      <div class="px-gutter-sm pb-gutter-sm flex flex-wrap items-center justify-center gap-1.5">
+        <button type="button" onclick="switchCropTab(&#39;preview&#39;)" data-tab="preview" class="c-tab px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">معاينة المحصول</button>
+        <button type="button" onclick="switchCropTab(&#39;publish&#39;)" data-tab="publish" class="c-tab px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm shadow-sm">تأكيد النشر</button>
+        <button type="button" onclick="switchCropTab(&#39;delete&#39;)" data-tab="delete" class="c-tab px-3 py-1.5 rounded-full bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm shadow-sm">تأكيد الحذف</button>
+      </div>
+
+      <section role="dialog" aria-modal="true" class="w-full bg-light-surface-container-lowest rounded-t-xl shadow-2xl border-t border-light-outline-variant/40 flex flex-col">
+        <div class="flex justify-center pt-2.5 pb-1"><span class="w-10 h-1 rounded-full bg-light-outline-variant"></span></div>
+
+        <!-- PANEL 1: معاينة المحصول -->
+        <div id="c-preview" class="flex flex-col">
+          <header class="px-gutter-lg py-gutter-sm flex items-center justify-between border-b border-light-surface-container">
+            <h1 class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">معاينة المحصول قبل النشر</h1>
+            <button type="button" aria-label="إغلاق" class="w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface flex items-center justify-center">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+            </button>
+          </header>
+          <div class="px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm">
+            <div class="rounded-lg bg-primary-soft/40 p-4 border border-light-outline-variant/40 flex items-center gap-gutter-md">
+              <div class="w-16 h-16 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-headline-lg" aria-hidden="true">eco</span>
+              </div>
+              <div>
+                <span class="px-2 py-0.5 rounded-full bg-warning-soft text-on-warning-soft font-label text-label-sm" data-design-text-token="label-sm">جني اليوم</span>
+                <h2 class="font-title text-title-md text-light-on-surface mt-1" data-design-text-token="title-md">أفوكادو اللوكوس الممتاز</h2>
+                <p class="font-label text-label-lg text-light-primary tabular-nums" data-design-text-token="label-lg">28.00 درهم / كغ</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-gutter-sm text-center">
+              <div class="rounded-DEFAULT bg-light-surface-container-low p-2.5">
+                <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">الكمية المتاحة</p>
+                <p class="font-title text-title-md text-light-on-surface tabular-nums" data-design-text-token="title-md">300 كغ</p>
+              </div>
+              <div class="rounded-DEFAULT bg-light-surface-container-low p-2.5">
+                <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">المنطقة</p>
+                <p class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">العرائش</p>
+              </div>
+            </div>
+          </div>
+          <footer class="px-gutter-lg py-gutter-md border-t border-light-surface-container grid grid-cols-2 gap-gutter-sm">
+            <button type="button" class="py-3 rounded-full bg-light-surface-container-low text-light-on-surface font-label text-label-lg"><span data-design-text-token="label-lg">تعديل</span></button>
+            <button type="button" class="py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"><span data-design-text-token="label-lg">نشر المحصول</span></button>
+          </footer>
+        </div>
+
+        <!-- PANEL 2: تأكيد النشر -->
+        <div id="c-publish" hidden class="flex flex-col">
+          <div class="px-gutter-lg py-gutter-lg flex flex-col items-center text-center gap-gutter-sm">
+            <span class="w-12 h-12 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">publish</span>
+            </span>
+            <h2 class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">تأكيد نشر المحصول؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">سيظهر محصول &#34;أفوكادو اللوكوس الممتاز&#34; فوراً لجميع المشترين في السوق.</p>
+          </div>
+          <footer class="px-gutter-lg py-gutter-md border-t border-light-surface-container grid grid-cols-2 gap-gutter-sm">
+            <button type="button" class="py-3 rounded-full bg-light-surface-container-low text-light-on-surface font-label text-label-lg"><span data-design-text-token="label-lg">تراجع</span></button>
+            <button type="button" class="py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg"><span data-design-text-token="label-lg">نعم، نشر الآن</span></button>
+          </footer>
+        </div>
+
+        <!-- PANEL 3: تأكيد الحذف -->
+        <div id="c-delete" hidden class="flex flex-col">
+          <div class="px-gutter-lg py-gutter-lg flex flex-col items-center text-center gap-gutter-sm">
+            <span class="w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">delete_forever</span>
+            </span>
+            <h2 class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">هل تريد حذف هذا المحصول؟</h2>
+            <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">سيتم حذف المسودة والصور المرفقة نهائياً ولا يمكن التراجع عن ذلك.</p>
+          </div>
+          <footer class="px-gutter-lg py-gutter-md border-t border-light-surface-container grid grid-cols-2 gap-gutter-sm">
+            <button type="button" class="py-3 rounded-full bg-light-surface-container-low text-light-on-surface font-label text-label-lg"><span data-design-text-token="label-lg">لا، إبقاء</span></button>
+            <button type="button" class="py-3 rounded-full bg-light-error text-light-on-error font-label text-label-lg"><span data-design-text-token="label-lg">نعم، حذف</span></button>
+          </footer>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    function switchCropTab(tab) {
+      ['preview', 'publish', 'delete'].forEach(id => {
+        document.getElementById('c-' + id).hidden = (id !== tab);
+      });
+      document.querySelectorAll('.c-tab').forEach(btn => {
+        const active = btn.getAttribute('data-tab') === tab;
+        btn.classList.toggle('bg-light-primary', active);
+        btn.classList.toggle('text-light-on-primary', active);
+        btn.classList.toggle('bg-light-surface-container-lowest', !active);
+        btn.classList.toggle('text-light-on-surface', !active);
+      });
+    }
+  </script>
+
+
+</body></html>

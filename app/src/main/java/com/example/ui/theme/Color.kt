@@ -1,0 +1,73 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Exact Fellah Market color tokens from DESIGN.md
+val FarmGreenPrimary = Color(0xFF006B25)
+val FarmGreenAction = Color(0xFF1B8A38)
+val FarmGreenContainer = Color(0xFF158635)
+val FarmGreenDeep = Color(0xFF106626)
+val FarmGreenBright = Color(0xFF22C55E)
+val FarmGreenTint = Color(0xFF006E27)
+val FarmGreenFixed = Color(0xFF90F999)
+val FarmGreenFixedDim = Color(0xFF75DC7F)
+val OnFarmGreenFixed = Color(0xFF002107)
+val OnFarmGreenFixedVariant = Color(0xFF00531B)
+val OnFarmGreenContainer = Color(0xFFF7FFF2)
+
+val LoamSecondary = Color(0xFF8A5112)
+val LoamEarth = Color(0xFF854D0E)
+val LoamContainer = Color(0xFFFFB46E)
+val OnLoamContainer = Color(0xFF794303)
+val LoamFixed = Color(0xFFFFDCC0)
+val LoamFixedDim = Color(0xFFFFB877)
+val OnLoamFixed = Color(0xFF2D1600)
+val OnLoamFixedVariant = Color(0xFF6B3B00)
+
+val HarvestTertiary = Color(0xFF825100)
+val HarvestContainer = Color(0xFFA36700)
+val HarvestGold = Color(0xFFF59E0B)
+val HarvestOrange = Color(0xFFEA580C)
+val HarvestFixed = Color(0xFFFFDDB8)
+val HarvestFixedDim = Color(0xFFFFB95F)
+val OnHarvestFixed = Color(0xFF2A1700)
+val OnHarvestFixedVariant = Color(0xFF653E00)
+
+val SurfaceMint = Color(0xFFF3FCF2)
+val SurfaceCanvas = Color(0xFFF4F8F4)
+val SurfaceLowest = Color(0xFFFFFFFF)
+val SurfaceLow = Color(0xFFEDF6EC)
+val SurfaceContainerColor = Color(0xFFE7F0E6)
+val SurfaceHigh = Color(0xFFE2EBE1)
+val SurfaceHighest = Color(0xFFDCE5DB)
+val SurfaceDimColor = Color(0xFFD3DCD3)
+
+val OnSurfaceCharcoal = Color(0xFF151D18)
+val OnSurfaceVariantOlive = Color(0xFF3F4A3D)
+val BodyCharcoal = Color(0xFF18201A)
+val OutlineSage = Color(0xFF6F7A6C)
+val OutlineVariantSage = Color(0xFFBECABA)
+val CardBorderSage = Color(0xFFE0ECE1)
+val InverseSurfaceDark = Color(0xFF2A322C)
+val InverseOnSurfaceMint = Color(0xFFEAF3E9)
+
+val ErrorRed = Color(0xFFBA1A1A)
+val ErrorContainerLight = Color(0xFFFFDAD6)
+val OnErrorContainerDark = Color(0xFF93000A)
+val CrimsonBadge = Color(0xFFDC2626)
+val EmeraldVerified = Color(0xFF16A34A)
+
+// Exact 13-sheet modal Design System tokens
+val PrimaryHarvest = Color(0xFF0E6E2B)
+val PrimarySoft = Color(0xFFE8F3EA)
+val WarningSoft = Color(0xFFFEF3C7)
+val OnWarningSoft = Color(0xFF92400E)
+val SecondaryAmber = Color(0xFF904D00)
+val SecondaryContainerAmber = Color(0xFFFE932C)
+val SurfaceLightSheet = Color(0xFFF7FAF7)
+val SurfaceLowSheet = Color(0xFFF1F4F1)
+val SurfaceContainerSheet = Color(0xFFECEFEC)
+val OutlineVariantSheet = Color(0xFFBFCABB)
+val TextPrimarySheet = Color(0xFF181C1B)
+val TextSecondarySheet = Color(0xFF3F493E)
+
