@@ -42,8 +42,8 @@ data class CachedPrefsPayload(
     val selectedWarehouse: String = "مخزن برشيد المركزي",
     val appliedCoupon: String? = null,
     val favoriteIds: Set<String> = setOf("p_tomato", "p_olive_oil"),
-    val userName: String = "أحمد العلوي",
-    val userEmail: String = "ahmed.alaoui@fellahmarket.ma",
+    val userName: String = "تعاونية سوس الفلاحية",
+    val userEmail: String = "",
     val userPhone: String = "+212 6 12 34 56 78",
     val followedSellers: Set<String> = emptySet(),
     val avatarUri: String? = null,
@@ -198,6 +198,71 @@ class FellahOfflineCache(context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    fun saveCropDraft(draft: com.example.model.PendingCropDraft) {
+        val imgs = JSONArray(draft.imageUris)
+        val obj = JSONObject().apply {
+            put("name", draft.name)
+            put("categoryId", draft.categoryId)
+            put("priceMad", draft.priceMad)
+            put("wholesalePriceMad", draft.wholesalePriceMad ?: JSONObject.NULL)
+            put("quantityKg", draft.quantityKg)
+            put("unitAr", draft.unitAr)
+            put("minOrderQty", draft.minOrderQty)
+            put("qualityGrade", draft.qualityGrade)
+            put("harvestDate", draft.harvestDate)
+            put("deliveryOption", draft.deliveryOption)
+            put("region", draft.region)
+            put("hasOnssa", draft.hasOnssa)
+            put("onssaCertNumber", draft.onssaCertNumber)
+            put("onssaCertUri", draft.onssaCertUri ?: JSONObject.NULL)
+            put("descriptionAr", draft.descriptionAr)
+            put("imageUri", draft.imageUri ?: JSONObject.NULL)
+            put("imageUris", imgs)
+        }
+        prefs.edit().putString("crop_draft_json", obj.toString()).apply()
+    }
+
+    fun loadCropDraft(): com.example.model.PendingCropDraft? {
+        val raw = prefs.getString("crop_draft_json", null) ?: return null
+        return try {
+            val obj = JSONObject(raw)
+            val imgsArr = obj.optJSONArray("imageUris")
+            val imgs = buildList {
+                if (imgsArr != null) {
+                    for (i in 0 until imgsArr.length()) {
+                        val s = imgsArr.optString(i)
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            com.example.model.PendingCropDraft(
+                name = obj.optString("name", ""),
+                categoryId = obj.optString("categoryId", "produce"),
+                priceMad = obj.optDouble("priceMad", 0.0),
+                wholesalePriceMad = if (obj.isNull("wholesalePriceMad")) null else obj.optDouble("wholesalePriceMad"),
+                quantityKg = obj.optInt("quantityKg", 0),
+                unitAr = obj.optString("unitAr", "كغ"),
+                minOrderQty = obj.optInt("minOrderQty", 1).coerceAtLeast(1),
+                qualityGrade = obj.optString("qualityGrade", "ممتاز (Calibre A)"),
+                harvestDate = obj.optString("harvestDate", "اليوم"),
+                deliveryOption = obj.optString("deliveryOption", "متوفر الشحن"),
+                region = obj.optString("region", "جهة سوس ماسة - تارودانت"),
+                hasOnssa = obj.optBoolean("hasOnssa", false),
+                onssaCertNumber = obj.optString("onssaCertNumber", ""),
+                onssaCertUri = if (obj.isNull("onssaCertUri")) null else obj.optString("onssaCertUri"),
+                descriptionAr = obj.optString("descriptionAr", ""),
+                imageUri = if (obj.isNull("imageUri")) null else obj.optString("imageUri"),
+                imageUris = imgs,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun clearCropDraft() {
+        prefs.edit().remove("crop_draft_json").apply()
     }
 }
 

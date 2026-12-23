@@ -26,12 +26,152 @@ enum class FellahScreen {
     ESCROW_CONTRACT,    // fellah_market_17: Smart Escrow Contract
     ADMIN_DASHBOARD,    // fellah_market_9: Super Admin Dashboard
     ADMIN_GOVERNANCE,   // fellah_market_15: Admin Governance & Mediation
+
+    // Dedicated Farmer Platform (5-tab isolated shell)
+    FARMER_HOME,        // الرئيسية (لوحة الفلاح)
+    FARMER_CROPS,       // محاصيلي (إدارة السلعة)
+    FARMER_ORDERS,      // الطلبات الواردة
+    FARMER_WALLET_TAB,  // المحفظة والأرباح
+    FARMER_ACCOUNT,     // حسابي والإعدادات
+
+    // Dedicated Transporter Platform (5 main tabs + 6 contextual sub-screens)
+    TRANSPORTER_HOME,           // طلبات النقل (الرئيسية)
+    TRANSPORTER_TRIPS,          // رحلاتي
+    TRANSPORTER_MAP,            // الخريطة والتتبع الحي (OpenStreetMap)
+    TRANSPORTER_WALLET,         // أرباحي والمحفظة
+    TRANSPORTER_ACCOUNT,        // حسابي والمركبة
+    TRANSPORTER_TASK_DETAILS,   // تفاصيل طلب النقل وقبول المهمة
+    TRANSPORTER_TRIP_EXECUTION, // تنفيذ الرحلة وتحديث الحالة (5 مراحل)
+    TRANSPORTER_POD,            // إثبات الاستلام والتسليم (POD)
+    TRANSPORTER_VEHICLE,        // إدارة المركبة والوثائق
+    TRANSPORTER_REPORTS,        // تقارير الأداء والرحلات
+    TRANSPORTER_SUPPORT,        // الدعم والبلاغات الميدانية
 }
 
 enum class UserRole(val labelAr: String, val subtitleAr: String) {
-    BUYER("مشتري / مستهلك", "أطلب طازجاً من الأرض"),
-    FARMER("فلاح / منتج", "أبيع محاصيلي ومعداتي"),
+    FARMER("فلاح / تعاونية", "أبيع محاصيلي وأدير الطلبات"),
+    TRADER("تاجر / مشتري", "أشتري بالتقسيط والجملة"),
+    TRANSPORTER("صاحب نقل", "أنقل المحاصيل للأسواق");
+
+    companion object {
+        fun fromBackend(raw: String?): UserRole? = when (raw?.trim()?.uppercase()) {
+            "FARMER" -> FARMER
+            "TRADER", "BUYER" -> TRADER
+            "TRANSPORTER" -> TRANSPORTER
+            else -> null
+        }
+    }
 }
+
+enum class FarmerOrderStage(val labelAr: String) {
+    NEW("جديد"),
+    PREPARING("قيد التجهيز"),
+    WAITING_TRANSPORT("بانتظار النقل"),
+    COMPLETED("مكتمل"),
+    REJECTED("ملغي"),
+}
+
+data class IncomingOrder(
+    val id: String,
+    val traderNameAr: String,
+    val itemsSummaryAr: String,
+    val locationAr: String,
+    val totalMad: Double,
+    val stage: FarmerOrderStage,
+    val rejectReason: String? = null,
+    val shipmentNoteAr: String? = null,
+    val estimatedWeightKg: Int = 500,
+    val dateLabel: String = "اليوم",
+)
+
+data class ShipmentTask(
+    val id: String,
+    val orderId: String,
+    val pickupRegion: String,
+    val dropoffAddress: String,
+    val cargoSummary: String,
+    val estimatedWeightKg: Int,
+    val feeMad: Double,
+    val status: String = "OPEN",
+)
+
+enum class TransporterTripStatus(val labelAr: String) {
+    OPEN("متاح"),
+    IN_TRANSIT("في الطريق"),
+    BOOKED("محجوزة"),
+    LOADING("قيد التحميل"),
+    COMPLETED("مكتملة"),
+    CANCELLED("ملغية"),
+}
+
+enum class TransporterExecutionStep(
+    val stepNumber: Int,
+    val titleAr: String,
+    val actionLabelAr: String,
+) {
+    ARRIVED_FARM(1, "وصلت للضيعة", "تأكيد: تم التحميل"),
+    LOADED(2, "تم التحميل", "تأكيد: انطلقت في الطريق"),
+    IN_TRANSIT(3, "انطلقت في الطريق", "تأكيد: وصلت للوجهة"),
+    ARRIVED_DESTINATION(4, "وصلت للوجهة", "المتابعة لإثبات التسليم (POD)"),
+    DELIVERED_POD(5, "تم التسليم (POD)", "تم إتمام الرحلة"),
+}
+
+data class TransporterJob(
+    val id: String,
+    val orderId: String = "",
+    val supabaseShipmentId: String? = null,
+    val originTitleAr: String,
+    val originAddressAr: String,
+    val farmerNameAr: String,
+    val farmerPhone: String = "+212 6 61 20 84 19",
+    val destinationTitleAr: String,
+    val destinationAddressAr: String,
+    val traderNameAr: String,
+    val traderPhone: String = "+212 6 12 34 56 78",
+    val productTitleAr: String,
+    val cargoSummaryAr: String,
+    val weightLabelAr: String,
+    val distanceKm: Int,
+    val remainingKm: Int,
+    val feeMad: Double,
+    val requiresCooling: Boolean = true,
+    val coolingTempLabel: String = "4°C",
+    val pickupScheduleLabel: String = "اليوم 16:00",
+    val status: TransporterTripStatus = TransporterTripStatus.OPEN,
+    val executionStep: Int = 0, // 0=not started, 1..5 matching TransporterExecutionStep
+    val originLat: Double = 30.3970,      // Ouled Teima / Souss Massa
+    val originLng: Double = -9.2111,
+    val destLat: Double = 33.5731,        // Casablanca
+    val destLng: Double = -7.5898,
+    val currentLat: Double = 31.6295,     // Live truck (Marrakech corridor)
+    val currentLng: Double = -7.9811,
+    val etaLabelAr: String = "1 س 25 د",
+    val speedKmh: Int = 78,
+    val coolerTempActual: String = "4.2°C",
+    val completedDateLabel: String = "",
+    val podCode: String = "",
+    val recipientName: String = "رشيد بنعلي — مسؤول المخزن",
+    val podNotes: String = "",
+    val loadingPhotoUri: String? = "preloaded",
+    val deliveryPhotoUri: String? = null,
+)
+
+data class VehicleProfile(
+    val vehicleType: String = "شاحنة مبردة",
+    val maxCapacity: String = "8 طن",
+    val plateNumber: String = "34521-أ-33",
+    val coveredRegions: List<String> = listOf("سوس ماسة", "مراكش - آسفي", "الدار البيضاء - سطات"),
+    val isVerified: Boolean = true,
+)
+
+data class FieldIncidentReport(
+    val id: String,
+    val tripId: String,
+    val categoryAr: String,
+    val description: String,
+    val photoUri: String? = null,
+    val timeLabel: String = "الآن",
+)
 
 enum class OrderStatus(val labelAr: String) {
     DELIVERING("قيد التوصيل"),
@@ -86,6 +226,16 @@ data class Product(
     val stockKg: Int = 120,
     val isFeaturedOffer: Boolean = false,
     val imageUri: String? = null,
+    val sellerId: String? = null,
+    val imageUris: List<String> = emptyList(),
+    val qualityGrade: String = "ممتاز (Calibre A)",
+    val harvestDate: String? = null,
+    val minOrderQty: Int = 1,
+    val wholesalePriceMad: Double? = null,
+    val deliveryOption: String = "متوفر الشحن",
+    val onssaCertNumber: String? = null,
+    val onssaCertUrl: String? = null,
+    val isPaused: Boolean = false,
 )
 
 data class CartItem(
@@ -212,13 +362,23 @@ data class PendingRfqDraft(
 )
 
 data class PendingCropDraft(
-    val name: String = "طماطم كرزية سوس",
+    val name: String = "",
     val categoryId: String = "produce",
-    val priceMad: Double = 14.0,
-    val quantityKg: Int = 250,
-    val region: String = "سوس ماسة",
-    val hasOnssa: Boolean = true,
+    val priceMad: Double = 0.0,
+    val wholesalePriceMad: Double? = null,
+    val quantityKg: Int = 0,
+    val unitAr: String = "كغ",
+    val minOrderQty: Int = 1,
+    val qualityGrade: String = "ممتاز (Calibre A)",
+    val harvestDate: String = "اليوم",
+    val deliveryOption: String = "متوفر الشحن",
+    val region: String = "جهة سوس ماسة - تارودانت",
+    val hasOnssa: Boolean = false,
+    val onssaCertNumber: String = "",
+    val onssaCertUri: String? = null,
+    val descriptionAr: String = "",
     val imageUri: String? = null,
+    val imageUris: List<String> = emptyList(),
 )
 
 enum class OrdersModalTab(val labelAr: String) {

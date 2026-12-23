@@ -49,9 +49,12 @@ fun WelcomeScreen(
     selectedLanguage: String,
     initialEmail: String = "",
     initialRememberMe: Boolean = true,
+    authError: String? = null,
+    authLoading: Boolean = false,
     onRoleSelected: (UserRole) -> Unit,
     onLanguageSelected: (String) -> Unit,
     onRememberMeChange: (Boolean) -> Unit = {},
+    onClearAuthError: () -> Unit = {},
     onSignIn: (name: String, email: String, password: String, isRegister: Boolean) -> Unit,
     onForgotPassword: () -> Unit = {},
     onOAuthUnavailable: (String) -> Unit = {},
@@ -224,14 +227,20 @@ fun WelcomeScreen(
                         text = "تسجيل الدخول",
                         icon = Icons.AutoMirrored.Rounded.Login,
                         selected = isLoginTab,
-                        onClick = { isLoginTab = true },
+                        onClick = {
+                            isLoginTab = true
+                            onClearAuthError()
+                        },
                         modifier = Modifier.weight(1f),
                     )
                     AuthModeTab(
                         text = "إنشاء حساب",
                         icon = Icons.Rounded.PersonAdd,
                         selected = !isLoginTab,
-                        onClick = { isLoginTab = false },
+                        onClick = {
+                            isLoginTab = false
+                            onClearAuthError()
+                        },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -239,35 +248,64 @@ fun WelcomeScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "أنا أنضم بصفتي:",
+                    text = "اختر منصتك للدخول:",
                     style = MaterialTheme.typography.titleSmall,
                     color = OnSurfaceCharcoal,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RoleSelectorCard(
                         role = UserRole.FARMER,
+                        shortLabel = "فلاح",
                         icon = Icons.Rounded.Agriculture,
                         selected = selectedRole == UserRole.FARMER,
                         onClick = { onRoleSelected(UserRole.FARMER) },
                         modifier = Modifier.weight(1f),
                     )
                     RoleSelectorCard(
-                        role = UserRole.BUYER,
-                        icon = Icons.Rounded.ShoppingBasket,
-                        selected = selectedRole == UserRole.BUYER,
-                        onClick = { onRoleSelected(UserRole.BUYER) },
+                        role = UserRole.TRADER,
+                        shortLabel = "تاجر",
+                        icon = Icons.Rounded.Storefront,
+                        selected = selectedRole == UserRole.TRADER,
+                        onClick = { onRoleSelected(UserRole.TRADER) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    RoleSelectorCard(
+                        role = UserRole.TRANSPORTER,
+                        shortLabel = "صاحب نقل",
+                        icon = Icons.Rounded.LocalShipping,
+                        selected = selectedRole == UserRole.TRANSPORTER,
+                        onClick = { onRoleSelected(UserRole.TRANSPORTER) },
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = selectedRole.subtitleAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FarmGreenPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (!isLoginTab) {
                     OutlinedTextField(
                         value = fullName,
-                        onValueChange = { fullName = it },
-                        label = { Text("الاسم الكامل أو اسم التعاونية") },
+                        onValueChange = {
+                            fullName = it
+                            onClearAuthError()
+                        },
+                        label = {
+                            Text(
+                                when (selectedRole) {
+                                    UserRole.FARMER -> "الاسم الكامل أو اسم التعاونية"
+                                    UserRole.TRADER -> "اسم التاجر أو الشركة"
+                                    UserRole.TRANSPORTER -> "اسم السائق أو شركة النقل"
+                                }
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = FarmGreenPrimary) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
@@ -278,23 +316,13 @@ fun WelcomeScreen(
 
                 OutlinedTextField(
                     value = emailOrPhone,
-                    onValueChange = { emailOrPhone = it },
-                    label = { Text("البريد الإلكتروني أو رقم الهاتف") },
-                    leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null, tint = FarmGreenPrimary) },
-                    trailingIcon = {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = FarmGreenPrimary.copy(alpha = 0.1f),
-                            modifier = Modifier.padding(end = 6.dp),
-                        ) {
-                            Text(
-                                "موثوق",
-                                color = FarmGreenPrimary,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                    onValueChange = {
+                        emailOrPhone = it
+                        onClearAuthError()
                     },
+                    label = { Text("البريد الإلكتروني") },
+                    placeholder = { Text("example@domain.com") },
+                    leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null, tint = FarmGreenPrimary) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("welcome_email_input"),
@@ -304,7 +332,10 @@ fun WelcomeScreen(
 
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it },
+                    onValueChange = {
+                        password = it
+                        onClearAuthError()
+                    },
                     label = { Text("كلمة المرور") },
                     leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = FarmGreenPrimary) },
                     trailingIcon = {
@@ -347,10 +378,37 @@ fun WelcomeScreen(
                     }
                 }
 
+                if (!authError.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ErrorContainerLight,
+                        border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .testTag("welcome_error_banner"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = OnErrorContainerDark, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = authError,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = OnErrorContainerDark,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Button(
                     onClick = { onSignIn(fullName, emailOrPhone, password, !isLoginTab) },
+                    enabled = !authLoading,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = FarmGreenAction),
                     modifier = Modifier
@@ -358,12 +416,25 @@ fun WelcomeScreen(
                         .height(52.dp)
                         .testTag("welcome_submit_button"),
                 ) {
-                    Text(
-                        text = if (isLoginTab) "دخول إلى حسابك" else "إنشاء حساب مجاني",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(Icons.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+                    if (authLoading) {
+                        CircularProgressIndicator(
+                            color = SurfaceLowest,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isLoginTab) "جاري الدخول..." else "جاري إنشاء الحساب...",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                    } else {
+                        Text(
+                            text = if (isLoginTab) "دخول إلى منصة ${selectedRole.labelAr}" else "إنشاء حساب جديد",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -504,6 +575,7 @@ private fun AuthModeTab(
 @Composable
 private fun RoleSelectorCard(
     role: UserRole,
+    shortLabel: String,
     icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
@@ -511,20 +583,27 @@ private fun RoleSelectorCard(
 ) {
     Surface(
         modifier = modifier
+            .heightIn(min = 78.dp)
             .clickable { onClick() }
             .testTag("role_${role.name.lowercase()}"),
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) FarmGreenPrimary.copy(alpha = 0.08f) else SurfaceLow,
+        color = if (selected) FarmGreenPrimary.copy(alpha = 0.1f) else SurfaceLow,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) FarmGreenPrimary else CardBorderSage),
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             Icon(icon, contentDescription = null, tint = if (selected) FarmGreenPrimary else OutlineSage, modifier = Modifier.size(24.dp))
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(role.labelAr, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal)
-            Text(role.subtitleAr, style = MaterialTheme.typography.labelSmall, color = OutlineSage, textAlign = TextAlign.Center, maxLines = 1)
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = shortLabel,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) FarmGreenPrimary else OnSurfaceCharcoal,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

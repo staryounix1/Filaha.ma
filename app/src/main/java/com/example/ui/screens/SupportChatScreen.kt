@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,21 +17,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.model.ChatMessage
-import com.example.ui.components.FellahSubHeader
-import com.example.ui.theme.*
+import com.example.ui.components.TraderSubTopBar
 import com.example.util.openPhoneDialer
 
+private val supportFaqItems = listOf(
+    "كيف يعمل عقد الضمان الرقمي (Escrow)؟" to
+        "يتم حجز قيمة صفقة الجملة في حساب ضمان محايد داخل فلاح ماركت، ولا يتم تحويلها للفلاح إلا بعد استلامك للحمولة ومطابقتها للمواصفات المتفق عليها.",
+    "كيف أتتبع شحنتي الحية؟" to
+        "من تبويب «طلباتي» اضغط على «تتبع الشحنة» لمشاهدة المسار المباشر والتواصل الفوري مع السائق أو الفلاح وتأكيد الاستلام.",
+    "ما هي طرق الدفع المتاحة للتجار؟" to
+        "يمكنك الدفع نقداً عند الاستلام، أو بالبطاقة البنكية، أو عبر التحويل البنكي الموثق لصفقات الجملة.",
+)
+
 /**
- * Screen fellah_market_4: Support & Live Chat Center.
+ * Trader Screen 12 (html__25): الدعم والمساعدة.
  */
 @Composable
 fun SupportChatScreen(
@@ -41,130 +44,69 @@ fun SupportChatScreen(
     onBack: () -> Unit,
     onQuickAction: (String) -> Unit,
     onAttachClick: () -> Unit = {},
+    hasBottomNav: Boolean = false,
 ) {
     BackHandler { onBack() }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     var draft by remember { mutableStateOf("") }
-    var showFaqDialog by remember { mutableStateOf(false) }
+    var expandedFaqIndex by remember { mutableIntStateOf(0) }
 
-    if (showFaqDialog) {
-        AlertDialog(
-            onDismissRequest = { showFaqDialog = false },
-            title = { Text("الأسئلة الشائعة", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("• كيف أتتبع طلبي؟\nمن تبويب «طلباتي» اضغط على «تتبع مباشر» لمشاهدة حالة الطلب والمسار.", style = MaterialTheme.typography.bodySmall)
-                    Text("• ما هي رسوم التوصيل؟\nالاستلام مجاني، التوصيل العادي 15 د.م، والسريع 25 د.م (مجاني بكوبون FREESHIP).", style = MaterialTheme.typography.bodySmall)
-                    Text("• كيف أبيع محاصيلي؟\nافتح حسابك ← «لوحة الفلاح» ← «محصول جديد» وأضف الصورة والسعر.", style = MaterialTheme.typography.bodySmall)
-                    Text("• كيف أسحب أرباحي؟\nمن «محفظة الفلاح» اضغط «طلب سحب الأرباح الآن» (الحد الأدنى 100 د.م).", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFaqDialog = false }) {
-                    Text("حسناً", color = FarmGreenPrimary, fontWeight = FontWeight.Bold)
-                }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(cs.background),
+    ) {
+        TraderSubTopBar(
+            title = "الدعم والمساعدة",
+            onBack = onBack,
+            actionIcon = Icons.Rounded.Call,
+            actionLabel = "اتصال مباشر",
+            onAction = {
+                val ok = openPhoneDialer(context, "+212537000000")
+                if (!ok) onQuickAction("مكتب الدعم المباشر: +212 5 37 00 00 00")
             },
         )
-    }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            FellahSubHeader(
-                title = "مركز الدعم والمساعدة",
-                onBack = onBack,
-                actionIcon = Icons.Rounded.Call,
-                actionDescription = "اتصل بنا",
-                onAction = {
-                    val ok = openPhoneDialer(context, "+212537000000")
-                    if (!ok) onQuickAction("مكتب الرباط: +212 5 37 00 00 00")
-                },
-            )
-        },
-        bottomBar = {
-            Surface(color = SurfaceLowest, shadowElevation = 8.dp, border = BorderStroke(1.dp, CardBorderSage)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconButton(
-                        onClick = onAttachClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(PrimarySoft)
-                            .testTag("support_attach_button"),
-                    ) {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = "إرفاق صورة أو فاتورة", tint = PrimaryHarvest)
-                    }
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        placeholder = { Text("اكتب رسالتك هنا...") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.weight(1f).testTag("support_chat_input"),
-                    )
-                    IconButton(
-                        onClick = {
-                            if (draft.isNotBlank()) {
-                                onSendMessage(draft)
-                                draft = ""
-                            }
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(FarmGreenAction)
-                            .testTag("support_send_button"),
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = SurfaceLowest)
-                    }
-                }
-            }
-        },
-    ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Surface(shape = RoundedCornerShape(20.dp), color = FarmGreenPrimary) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Image(
-                            painter = painterResource(R.drawable.img_support_agent),
-                            contentDescription = "سلمى التازي",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(54.dp).clip(CircleShape),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("الدعم المباشر متاح الآن", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = FarmGreenFixed)
-                            Text("سلمى التازي • متخصصة طلبات التعاونيات", style = MaterialTheme.typography.bodySmall, color = SurfaceLowest)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(cs.onPrimaryContainer.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = cs.onPrimaryContainer)
                         }
-                    }
-                }
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SupportQuickTile("الدردشة", Icons.Rounded.Chat, Modifier.weight(1f)) {
-                        if (draft.isBlank()) draft = "مرحباً، أحتاج مساعدة بخصوص "
-                    }
-                    SupportQuickTile("الشكاوى", Icons.Rounded.VerifiedUser, Modifier.weight(1f)) {
-                        draft = "شكوى بخصوص الطلب #: "
-                        onQuickAction("اكتب تفاصيل الشكوى وأرسلها وسيتم حفظها في سجل الدعم")
-                    }
-                    SupportQuickTile("اتصل بنا", Icons.Rounded.Call, Modifier.weight(1f)) {
-                        val ok = openPhoneDialer(context, "+212537000000")
-                        if (!ok) onQuickAction("مكتب الرباط: +212 5 37 00 00 00")
-                    }
-                    SupportQuickTile("الأسئلة", Icons.Rounded.MenuBook, Modifier.weight(1f)) {
-                        showFaqDialog = true
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "دردشة مع الدعم الفني للتجار",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = cs.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "سلمى التازي • متاحة الآن للرد الفوري",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                            )
+                        }
                     }
                 }
             }
@@ -181,36 +123,111 @@ fun SupportChatScreen(
                             bottomStart = if (msg.isFromUser) 18.dp else 4.dp,
                             bottomEnd = if (msg.isFromUser) 4.dp else 18.dp,
                         ),
-                        color = if (msg.isFromUser) FarmGreenPrimary else SurfaceLowest,
-                        border = if (msg.isFromUser) null else BorderStroke(1.dp, CardBorderSage),
+                        color = if (msg.isFromUser) cs.primary else cs.surfaceContainerLowest,
+                        border = if (msg.isFromUser) null else BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
                         modifier = Modifier.widthIn(max = 290.dp),
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (!msg.isFromUser) {
-                                Text(msg.senderName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = FarmGreenPrimary)
+                                Text(msg.senderName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.primary)
                             }
-                            Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = if (msg.isFromUser) SurfaceLowest else OnSurfaceCharcoal)
-                            Text(msg.timeLabel, style = MaterialTheme.typography.labelSmall, color = if (msg.isFromUser) SurfaceLowest.copy(alpha = 0.78f) else OutlineSage)
+                            Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = if (msg.isFromUser) cs.onPrimary else cs.onSurface)
+                            Text(msg.timeLabel, style = MaterialTheme.typography.labelSmall, color = if (msg.isFromUser) cs.onPrimary.copy(alpha = 0.78f) else cs.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+
+            // Expandable FAQ section (html__25)
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "الأسئلة الشائعة",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = cs.onSurface,
+                )
+            }
+
+            items(supportFaqItems.indices.toList()) { idx ->
+                val (q, a) = supportFaqItems[idx]
+                val expanded = expandedFaqIndex == idx
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandedFaqIndex = if (expanded) -1 else idx },
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(q, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurface, modifier = Modifier.weight(1f))
+                            Icon(
+                                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = cs.onSurfaceVariant,
+                            )
+                        }
+                        if (expanded) {
+                            Text(a, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                         }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SupportQuickTile(label: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        color = SurfaceLowest,
-        border = BorderStroke(1.dp, CardBorderSage),
-    ) {
-        Column(modifier = Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
+        // Composer input bar
+        Surface(
+            color = cs.surfaceContainerLowest,
+            border = BorderStroke(0.5.dp, cs.outlineVariant.copy(alpha = 0.6f)),
+            shadowElevation = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (hasBottomNav) Modifier else Modifier.navigationBarsPadding())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
+                    onClick = onAttachClick,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(cs.primary.copy(alpha = 0.12f))
+                        .testTag("support_attach_button"),
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = "إرفاق صورة أو فاتورة", tint = cs.primary)
+                }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("اكتب رسالتك لفريق الدعم...") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f).testTag("support_chat_input"),
+                )
+                IconButton(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            onSendMessage(draft)
+                            draft = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(cs.primary)
+                        .testTag("support_send_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "إرسال", tint = cs.onPrimary)
+                }
+            }
         }
     }
 }

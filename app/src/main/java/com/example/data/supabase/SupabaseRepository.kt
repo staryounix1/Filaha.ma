@@ -76,9 +76,26 @@ class SupabaseRepository(
         }
     }
 
+    suspend fun uploadMediaBytes(
+        folder: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String = "image/jpeg",
+    ): SupabaseResult<String> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("يرجى تسجيل الدخول لرفع الصور")
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return client.uploadObject(
+            bucket = "fellah-media",
+            objectPath = "$uid/$folder/$safeName",
+            bytes = bytes,
+            contentType = contentType,
+            upsert = true,
+        )
+    }
+
     suspend fun insertProduct(product: Product): SupabaseResult<Unit> {
         val uid = client.session?.userId ?: return SupabaseResult.Error("يرجى تسجيل الدخول لنشر المحصول")
-        val body = JSONObject().apply {
+        val coreBody = JSONObject().apply {
             put("id", product.id)
             put("seller_id", uid)
             put("name_ar", product.nameAr)
@@ -91,12 +108,37 @@ class SupabaseRepository(
             put("stock_kg", product.stockKg)
             put("cert_ar", product.certAr)
             put("description_ar", product.descriptionAr)
-            if (!product.imageUri.isNullOrBlank() && product.imageUri.startsWith("https://")) {
-                put("image_url", product.imageUri)
+            val primaryRemote = product.imageUri?.takeIf { it.startsWith("https://") }
+                ?: product.imageUris.firstOrNull { it.startsWith("https://") }
+            if (primaryRemote != null) {
+                put("image_url", primaryRemote)
             }
             put("is_active", true)
         }
-        return client.insert("products", body)
+        val extendedBody = JSONObject(coreBody.toString()).apply {
+            val remoteList = product.imageUris.filter { it.startsWith("https://") }
+            if (remoteList.isNotEmpty()) {
+                put("image_urls", JSONArray(remoteList))
+            }
+            put("quality_grade", product.qualityGrade)
+            if (!product.harvestDate.isNullOrBlank()) put("harvest_date", product.harvestDate)
+            put("min_order_qty", product.minOrderQty.coerceAtLeast(1))
+            if (product.wholesalePriceMad != null && product.wholesalePriceMad > 0) {
+                put("wholesale_price_mad", product.wholesalePriceMad)
+            }
+            put("delivery_option", product.deliveryOption)
+            if (!product.onssaCertNumber.isNullOrBlank()) put("onssa_cert_number", product.onssaCertNumber)
+            if (!product.onssaCertUrl.isNullOrBlank() && product.onssaCertUrl.startsWith("https://")) {
+                put("onssa_cert_url", product.onssaCertUrl)
+            }
+        }
+        val firstTry = client.insert("products", extendedBody)
+        return if (firstTry is SupabaseResult.Error && (firstTry.code == 400 || firstTry.message.contains("column", ignoreCase = true))) {
+            // Backwards-compatible fallback when extras.sql columns have not been applied yet
+            client.insert("products", coreBody)
+        } else {
+            firstTry
+        }
     }
 
     suspend fun updateProductPriceStock(
@@ -108,6 +150,17 @@ class SupabaseRepository(
         val body = JSONObject().apply {
             put("price_mad", priceMad)
             put("stock_kg", stockKg)
+        }
+        return client.patch("products", mapOf("id" to "eq.$productId"), body)
+    }
+
+    suspend fun updateProductPaused(
+        productId: String,
+        isPaused: Boolean,
+    ): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("is_paused", isPaused)
         }
         return client.patch("products", mapOf("id" to "eq.$productId"), body)
     }
@@ -138,12 +191,20 @@ class SupabaseRepository(
         }
     }
 
-    suspend fun insertOrder(order: FellahOrder, address: String?): SupabaseResult<Unit> {
+    suspend fun insertOrder(
+        order: FellahOrder,
+        address: String?,
+        sellerId: String? = null,
+        traderName: String? = null,
+    ): SupabaseResult<Unit> {
         val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
         val body = JSONObject().apply {
             put("id", order.id)
             put("buyer_id", uid)
+            if (!sellerId.isNullOrBlank()) put("seller_id", sellerId)
+            if (!traderName.isNullOrBlank()) put("trader_name", traderName)
             put("seller_ar", order.sellerAr)
+            put("farmer_stage", FarmerOrderStage.NEW.name)
             put("items_summary_ar", order.itemsSummaryAr)
             put("items_count_label", order.itemsCountLabel)
             put("subtotal_mad", order.subtotalMad)
@@ -187,6 +248,15 @@ class SupabaseRepository(
         return client.patch("orders", mapOf("id" to "eq.$orderId"), body)
     }
 
+    suspend fun updateOrderCompleted(orderId: String): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("status", OrderStatus.COMPLETED.name)
+            put("farmer_stage", FarmerOrderStage.COMPLETED.name)
+        }
+        return client.patch("orders", mapOf("id" to "eq.$orderId"), body)
+    }
+
     suspend fun updateOrderRating(
         orderId: String,
         rating: Int,
@@ -198,6 +268,171 @@ class SupabaseRepository(
             if (!comment.isNullOrBlank()) put("rating_comment", comment)
         }
         return client.patch("orders", mapOf("id" to "eq.$orderId"), body)
+    }
+
+    suspend fun fetchIncomingOrders(): SupabaseResult<List<IncomingOrder>> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.selectArray(
+            table = "orders",
+            queryParams = mapOf(
+                "select" to "*",
+                "seller_id" to "eq.$uid",
+                "order" to "created_at.desc",
+                "limit" to "50",
+            ),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        val rawStage = o.optString("farmer_stage", "NEW")
+                        val stage = try {
+                            FarmerOrderStage.valueOf(rawStage)
+                        } catch (_: Exception) {
+                            when (o.optString("status")) {
+                                "COMPLETED" -> FarmerOrderStage.COMPLETED
+                                "CANCELLED" -> FarmerOrderStage.REJECTED
+                                else -> FarmerOrderStage.NEW
+                            }
+                        }
+                        add(
+                            IncomingOrder(
+                                id = o.optString("id"),
+                                traderNameAr = o.optString("trader_name").takeIf { it.isNotBlank() && it != "null" }
+                                    ?: "تاجر معتمد",
+                                itemsSummaryAr = o.optString("items_summary_ar"),
+                                locationAr = o.optString("delivery_address").takeIf { it.isNotBlank() && it != "null" }
+                                    ?: "المغرب",
+                                totalMad = o.optDouble("total_mad", 0.0),
+                                stage = stage,
+                                rejectReason = o.optString("cancel_reason").takeIf { it.isNotBlank() && it != "null" },
+                                dateLabel = o.optString("created_at").take(10),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updateOrderFarmerStage(
+        orderId: String,
+        stage: FarmerOrderStage,
+        rejectReason: String? = null,
+    ): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("farmer_stage", stage.name)
+            val statusMapped = when (stage) {
+                FarmerOrderStage.REJECTED -> OrderStatus.CANCELLED.name
+                FarmerOrderStage.COMPLETED -> OrderStatus.COMPLETED.name
+                FarmerOrderStage.WAITING_TRANSPORT -> OrderStatus.DELIVERING.name
+                else -> OrderStatus.PROCESSING.name
+            }
+            put("status", statusMapped)
+            if (!rejectReason.isNullOrBlank()) put("cancel_reason", rejectReason)
+        }
+        return client.patch("orders", mapOf("id" to "eq.$orderId"), body)
+    }
+
+    suspend fun insertShipment(shipment: ShipmentTask): SupabaseResult<Unit> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("id", shipment.id)
+            if (shipment.orderId.isNotBlank()) put("order_id", shipment.orderId)
+            put("farmer_id", uid)
+            put("pickup_region", shipment.pickupRegion)
+            put("dropoff_address", shipment.dropoffAddress)
+            put("cargo_summary", shipment.cargoSummary)
+            put("estimated_weight_kg", shipment.estimatedWeightKg.coerceAtLeast(0))
+            put("fee_mad", shipment.feeMad.coerceAtLeast(0.0))
+            put("status", shipment.status)
+        }
+        return client.insert("shipments", body)
+    }
+
+    suspend fun fetchFarmerShipments(): SupabaseResult<List<ShipmentTask>> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.selectArray(
+            table = "shipments",
+            queryParams = mapOf(
+                "select" to "*",
+                "farmer_id" to "eq.$uid",
+                "order" to "created_at.desc",
+                "limit" to "50",
+            ),
+        )
+        return parseShipmentsResult(res)
+    }
+
+    suspend fun fetchTransporterShipments(): SupabaseResult<List<ShipmentTask>> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.selectArray(
+            table = "shipments",
+            queryParams = mapOf(
+                "select" to "*",
+                "order" to "created_at.desc",
+                "limit" to "50",
+            ),
+        )
+        return parseShipmentsResult(res)
+    }
+
+    suspend fun acceptTransporterShipment(shipmentId: String): SupabaseResult<Unit> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("transporter_id", uid)
+            put("status", "ASSIGNED")
+        }
+        return client.patch("shipments", mapOf("id" to "eq.$shipmentId"), body)
+    }
+
+    suspend fun updateTransporterShipmentStage(
+        shipmentId: String,
+        supabaseStatus: String,
+        lat: Double? = null,
+        lng: Double? = null,
+        proofPhotoUrl: String? = null,
+    ): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("status", supabaseStatus)
+            if (lat != null) put("current_lat", lat)
+            if (lng != null) put("current_lng", lng)
+            if (!proofPhotoUrl.isNullOrBlank()) put("proof_photo_url", proofPhotoUrl)
+        }
+        return client.patch("shipments", mapOf("id" to "eq.$shipmentId"), body)
+    }
+
+    private fun parseShipmentsResult(res: SupabaseResult<org.json.JSONArray>): SupabaseResult<List<ShipmentTask>> {
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        add(
+                            ShipmentTask(
+                                id = o.optString("id"),
+                                orderId = o.optString("order_id"),
+                                pickupRegion = o.optString("pickup_region"),
+                                dropoffAddress = o.optString("dropoff_address"),
+                                cargoSummary = o.optString("cargo_summary"),
+                                estimatedWeightKg = o.optInt("estimated_weight_kg", 0),
+                                feeMad = o.optDouble("fee_mad", 0.0),
+                                status = o.optString("status", "OPEN"),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
     }
 
     // ------------------------------------------------------------------------
@@ -665,6 +900,16 @@ class SupabaseRepository(
             val o = arr.optJSONObject(i) ?: continue
             val catId = o.optString("category_id", "produce")
             val remoteImg = o.optString("image_url").takeIf { it.startsWith("https://") }
+            val galleryArr = o.optJSONArray("image_urls")
+            val gallery = buildList {
+                if (galleryArr != null) {
+                    for (j in 0 until galleryArr.length()) {
+                        val u = galleryArr.optString(j)
+                        if (u.startsWith("https://")) add(u)
+                    }
+                }
+                if (isEmpty() && remoteImg != null) add(remoteImg)
+            }
             add(
                 Product(
                     id = o.optString("id"),
@@ -674,20 +919,33 @@ class SupabaseRepository(
                     priceMad = o.optDouble("price_mad", 0.0),
                     originalPriceMad = if (o.isNull("original_price_mad")) null else o.optDouble("original_price_mad"),
                     unitAr = o.optString("unit_ar", "كغ"),
-                    badgeText = "مباشر",
-                    badgeStyle = BadgeStyle.NEW,
+                    badgeText = o.optString("badge_text").takeIf { it.isNotBlank() && it != "null" } ?: "مباشر",
+                    badgeStyle = try { BadgeStyle.valueOf(o.optString("badge_style", "NEW")) } catch (_: Exception) { BadgeStyle.NEW },
                     imageRes = when (catId) {
                         "honey" -> R.drawable.img_prod_honey
                         "crops" -> R.drawable.img_prod_grains
                         "seeds" -> R.drawable.img_prod_seeds
-                        "equipment" -> R.drawable.img_prod_irrigation
-                        else -> R.drawable.img_prod_tomatoes
+                        "equipment", "tools" -> R.drawable.img_prod_irrigation
+                        "produce" -> R.drawable.img_prod_tomatoes
+                        else -> R.drawable.img_prod_grains
                     },
                     originAr = o.optString("origin_ar", "المغرب"),
                     sellerNameAr = o.optString("seller_name_ar", "فلاح معتمد"),
+                    certAr = o.optString("cert_ar").takeIf { it.isNotBlank() && it != "null" } ?: "معيار السلامة الصحية ONSSA",
                     stockKg = o.optInt("stock_kg", 0),
+                    isFeaturedOffer = o.optBoolean("is_featured_offer", false),
                     descriptionAr = o.optString("description_ar"),
-                    imageUri = remoteImg,
+                    imageUri = remoteImg ?: gallery.firstOrNull(),
+                    sellerId = o.optString("seller_id").takeIf { it.isNotBlank() && it != "null" },
+                    imageUris = gallery,
+                    qualityGrade = o.optString("quality_grade").takeIf { it.isNotBlank() && it != "null" } ?: "ممتاز (Calibre A)",
+                    harvestDate = o.optString("harvest_date").takeIf { it.isNotBlank() && it != "null" },
+                    minOrderQty = o.optInt("min_order_qty", 1).coerceAtLeast(1),
+                    wholesalePriceMad = if (o.isNull("wholesale_price_mad")) null else o.optDouble("wholesale_price_mad"),
+                    deliveryOption = o.optString("delivery_option").takeIf { it.isNotBlank() && it != "null" } ?: "متوفر الشحن",
+                    onssaCertNumber = o.optString("onssa_cert_number").takeIf { it.isNotBlank() && it != "null" },
+                    onssaCertUrl = o.optString("onssa_cert_url").takeIf { it.startsWith("https://") },
+                    isPaused = o.optBoolean("is_paused", false),
                 )
             )
         }

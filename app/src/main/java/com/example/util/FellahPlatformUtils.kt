@@ -45,6 +45,58 @@ fun getFileDisplayName(context: Context, uri: Uri): String {
     }
 }
 
+private val remoteBitmapCache = android.util.LruCache<String, Bitmap>(24)
+
+fun createCameraImageUri(context: Context): Uri? {
+    return try {
+        val dir = File(context.cacheDir, "camera")
+        if (!dir.exists()) dir.mkdirs()
+        val photoFile = File(dir, "crop_${System.currentTimeMillis()}.jpg")
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+suspend fun readAndCompressImageBytes(
+    context: Context,
+    uriString: String,
+    maxDimension: Int = 1280,
+    quality: Int = 78,
+): Pair<ByteArray, String>? = withContext(Dispatchers.IO) {
+    try {
+        val uri = Uri.parse(uriString)
+        val rawBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return@withContext null
+
+        val width = rawBitmap.width
+        val height = rawBitmap.height
+        val scale = if (maxOf(width, height) > maxDimension) {
+            maxDimension.toFloat() / maxOf(width, height).toFloat()
+        } else {
+            1f
+        }
+        val scaled = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                rawBitmap,
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            rawBitmap
+        }
+        val out = java.io.ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        if (scaled !== rawBitmap) scaled.recycle()
+        rawBitmap.recycle()
+        out.toByteArray() to "image/jpeg"
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
 fun rememberUriImageBitmap(uriString: String?): ImageBitmap? {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -54,11 +106,30 @@ fun rememberUriImageBitmap(uriString: String?): ImageBitmap? {
         } else {
             withContext(Dispatchers.IO) {
                 try {
-                    val uri = Uri.parse(uriString)
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val options = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        val bmp: Bitmap? = BitmapFactory.decodeStream(stream, null, options)
-                        bmp?.asImageBitmap()
+                    if (uriString.startsWith("https://") || uriString.startsWith("http://")) {
+                        remoteBitmapCache.get(uriString)?.let { return@withContext it.asImageBitmap() }
+                        val conn = (java.net.URL(uriString).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 8000
+                            readTimeout = 10000
+                            instanceFollowRedirects = true
+                        }
+                        conn.inputStream.use { stream ->
+                            val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+                            val bmp = BitmapFactory.decodeStream(stream, null, options)
+                            if (bmp != null) {
+                                remoteBitmapCache.put(uriString, bmp)
+                                bmp.asImageBitmap()
+                            } else {
+                                null
+                            }
+                        }
+                    } else {
+                        val uri = Uri.parse(uriString)
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+                            val bmp: Bitmap? = BitmapFactory.decodeStream(stream, null, options)
+                            bmp?.asImageBitmap()
+                        }
                     }
                 } catch (_: Exception) {
                     null
@@ -292,4 +363,118 @@ fun shareOrderInvoiceText(context: Context, order: FellahOrder) {
     context.startActivity(Intent.createChooser(intent, "مشاركة الفاتورة").apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     })
+}
+
+fun openExternalNavigationMap(
+    context: Context,
+    destLat: Double,
+    destLng: Double,
+    destLabel: String,
+    preferWaze: Boolean = false,
+): Boolean {
+    return try {
+        val uri = if (preferWaze) {
+            Uri.parse("https://waze.com/ul?ll=$destLat,$destLng&navigate=yes")
+        } else {
+            Uri.parse("geo:$destLat,$destLng?q=$destLat,$destLng(${Uri.encode(destLabel)})")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+fun exportTransporterReportPdf(
+    context: Context,
+    periodLabel: String,
+    tripsCount: Int,
+    totalEarningsMad: Double,
+    onTimeRate: String,
+    weeklyBreakdown: List<Pair<String, Float>>,
+): File? {
+    return try {
+        val dir = ensureExportsDir(context)
+        val outFile = File(dir, "fellah_transporter_report.pdf")
+
+        val document = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = document.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val headerPaint = Paint().apply { color = Color.rgb(14, 110, 43) }
+        canvas.drawRect(0f, 0f, 595f, 112f, headerPaint)
+        val whiteTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 22f
+            isFakeBoldText = true
+        }
+        val whiteSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(220, 252, 231)
+            textSize = 13f
+        }
+        canvas.drawText("Fellah Market — Transporter Performance", 36f, 52f, whiteTitle)
+        canvas.drawText(
+            "Period: $periodLabel  |  Trips: $tripsCount  |  Earnings: ${totalEarningsMad.toInt()} MAD  |  On-time: $onTimeRate",
+            36f,
+            82f,
+            whiteSub,
+        )
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(63, 73, 62)
+            textSize = 12f
+        }
+        val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(24, 28, 27)
+            textSize = 13f
+            isFakeBoldText = true
+        }
+        val barPaint = Paint().apply { color = Color.rgb(14, 110, 43) }
+
+        var y = 152f
+        canvas.drawText("Weekly Earnings Breakdown (MAD)", 36f, y, boldPaint)
+        y += 28f
+        val maxVal = weeklyBreakdown.maxOfOrNull { it.second }?.coerceAtLeast(1f) ?: 1f
+        weeklyBreakdown.forEach { (week, value) ->
+            canvas.drawText(week, 36f, y + 14f, labelPaint)
+            val barWidth = (value / maxVal) * 320f
+            canvas.drawRect(140f, y, 140f + barWidth, y + 18f, barPaint)
+            canvas.drawText("${value.toInt()} MAD", 475f, y + 14f, boldPaint)
+            y += 34f
+        }
+
+        document.finishPage(page)
+        FileOutputStream(outFile).use { document.writeTo(it) }
+        document.close()
+
+        shareExportFile(context, outFile, "application/pdf", "مشاركة تقرير الأداء PDF")
+        outFile
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun exportTransporterReportCsv(
+    context: Context,
+    periodLabel: String,
+    weeklyBreakdown: List<Pair<String, Float>>,
+): File? {
+    return try {
+        val dir = ensureExportsDir(context)
+        val outFile = File(dir, "fellah_transporter_report.csv")
+        val sb = StringBuilder()
+        sb.appendLine("Period,Week,Earnings_MAD")
+        weeklyBreakdown.forEach { (week, value) ->
+            sb.appendLine("\"$periodLabel\",\"$week\",${value.toInt()}")
+        }
+        outFile.writeText(sb.toString(), Charsets.UTF_8)
+        shareExportFile(context, outFile, "text/csv", "مشاركة تقرير الأداء CSV")
+        outFile
+    } catch (_: Exception) {
+        null
+    }
 }

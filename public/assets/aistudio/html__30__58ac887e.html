@@ -1,0 +1,294 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>منصة النقل — أرباحي والمحفظة</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary-soft': '#E8F3EA',
+        'on-primary-soft': '#0E6E2B',
+        'warning-soft': '#FEF3C7',
+        'on-warning-soft': '#92400E',
+        'success': '#0E6E2B',
+        'on-success': '#FFFFFF',
+        'light-primary': '#0E6E2B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#00531D',
+        'light-on-primary-container': '#95EE9B',
+        'light-secondary': '#904D00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FE932C',
+        'light-on-secondary-container': '#663500',
+        'light-tertiary': '#812542',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#9F3D59',
+        'light-on-tertiary-container': '#FFCDD6',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F7FAF7',
+        'light-on-background': '#181C1B',
+        'light-surface': '#F7FAF7',
+        'light-surface-dim': '#D8DBD8',
+        'light-surface-bright': '#F7FAF7',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F4F1',
+        'light-surface-container': '#ECEFEC',
+        'light-surface-container-high': '#E6E9E6',
+        'light-surface-container-highest': '#E0E3E0',
+        'light-on-surface': '#181C1B',
+        'light-surface-variant': '#DBE6D6',
+        'light-on-surface-variant': '#3F493E',
+        'light-outline': '#6F7A6D',
+        'light-outline-variant': '#BFCABB',
+        'light-inverse-surface': '#2D3130',
+        'light-inverse-on-surface': '#EEF1EE',
+        'light-inverse-primary': '#82DA89',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#82DA89',
+        'dark-on-primary': '#003911',
+        'dark-primary-container': '#0E6E2B',
+        'dark-on-primary-container': '#95EE9B',
+        'dark-secondary': '#FFB77D',
+        'dark-on-secondary': '#4D2600',
+        'dark-secondary-container': '#D97707',
+        'dark-on-secondary-container': '#3C1C00',
+        'dark-tertiary': '#FFB1C1',
+        'dark-on-tertiary': '#620B2B',
+        'dark-tertiary-container': '#9F3D59',
+        'dark-on-tertiary-container': '#FFCDD6',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#101413',
+        'dark-on-background': '#E0E3E0',
+        'dark-surface': '#101413',
+        'dark-surface-dim': '#101413',
+        'dark-surface-bright': '#363A38',
+        'dark-surface-container-lowest': '#0B0F0E',
+        'dark-surface-container-low': '#181C1B',
+        'dark-surface-container': '#1C201F',
+        'dark-surface-container-high': '#272B29',
+        'dark-surface-container-highest': '#323634',
+        'dark-on-surface': '#E0E3E0',
+        'dark-surface-variant': '#3F493E',
+        'dark-on-surface-variant': '#BFCABB',
+        'dark-outline': '#899486',
+        'dark-outline-variant': '#3F493E',
+        'dark-inverse-surface': '#E0E3E0',
+        'dark-inverse-on-surface': '#2D3130',
+        'dark-inverse-primary': '#0D6D2A',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Cairo"', 'sans-serif'],
+        'headline': ['"Cairo"', 'sans-serif'],
+        'title': ['"Cairo"', 'sans-serif'],
+        'body': ['"Cairo"', 'sans-serif'],
+        'label': ['"Cairo"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '0px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '700' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased overflow-x-hidden">
+  <div class="w-full max-w-[390px] mx-auto min-h-[884px] bg-light-surface flex flex-col pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Top App Header -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant/40 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-full bg-light-primary flex items-center justify-center text-light-on-primary shrink-0">
+          <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;">local_shipping</span>
+        </div>
+        <div>
+          <h1 class="font-headline text-title-md text-light-on-surface leading-tight" data-design-text-token="title-md">فلاح ماركت</h1>
+          <p class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">أرباحي والمحفظة</p>
+        </div>
+      </div>
+      <span class="font-mono text-label-sm text-light-on-surface-variant tabular-nums" data-design-text-token="label-sm">RIB: •••• 8841</span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-4 pt-4 flex flex-col gap-5">
+      <!-- Wallet Summary Card -->
+      <section class="bg-light-primary-container text-light-on-primary rounded-xl p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-md text-light-on-primary-container" data-design-text-token="label-md">الرصيد المتاح للسحب</span>
+          <span class="material-symbols-outlined text-light-on-primary-container">account_balance_wallet</span>
+        </div>
+        <p class="font-headline text-display-lg-mobile text-light-on-primary tabular-nums" data-design-text-token="display-lg-mobile">6,850.00 درهم</p>
+        <div class="flex items-center justify-between pt-3 border-t border-light-on-primary/20">
+          <div>
+            <span class="font-label text-label-sm text-light-on-primary-container block" data-design-text-token="label-sm">الرصيد المعلق (قيد التسليم)</span>
+            <span class="font-headline text-title-md text-light-on-primary tabular-nums" data-design-text-token="title-md">2,200.00 درهم</span>
+          </div>
+          <button type="button" onclick="openWithdrawModal()" class="px-4 py-2.5 rounded-full bg-light-surface-container-lowest text-light-primary font-label text-label-md" data-design-text-token="label-md">طلب سحب بنكي</button>
+        </div>
+      </section>
+
+      <!-- Completed Trips & Payments Log -->
+      <section class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">سجل أجور الرحلات والمدفوعات</h2>
+          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">هذا الشهر</span>
+        </div>
+
+        <article class="bg-light-surface-container-lowest rounded-lg p-4 border border-light-outline-variant/40 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined">arrow_downward</span>
+            </div>
+            <div>
+              <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">رحلة #TRP-9038 (أكادير ← الرباط)</h3>
+              <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">مكتملة • 21 دجنبر 2026</p>
+            </div>
+          </div>
+          <span class="font-headline text-title-md text-light-primary tabular-nums shrink-0" data-design-text-token="title-md">+1,850 د.م</span>
+        </article>
+
+        <article class="bg-light-surface-container-lowest rounded-lg p-4 border border-light-outline-variant/40 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-primary-soft text-on-primary-soft flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined">arrow_downward</span>
+            </div>
+            <div>
+              <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">رحلة #TRP-9032 (مكناس ← فاس)</h3>
+              <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">مكتملة • 19 دجنبر 2026</p>
+            </div>
+          </div>
+          <span class="font-headline text-title-md text-light-primary tabular-nums shrink-0" data-design-text-token="title-md">+920 د.م</span>
+        </article>
+
+        <article class="bg-light-surface-container-lowest rounded-lg p-4 border border-light-outline-variant/40 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-warning-soft text-on-warning-soft flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined">account_balance</span>
+            </div>
+            <div>
+              <h3 class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">تحويل بنكي (التجاري وفابنك)</h3>
+              <p class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">تم الصرف • 15 دجنبر 2026</p>
+            </div>
+          </div>
+          <span class="font-headline text-title-md text-light-on-surface tabular-nums shrink-0" data-design-text-token="title-md">-4,000 د.م</span>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bank Withdraw Modal -->
+    <div id="withdraw-modal" hidden class="fixed inset-0 z-50 bg-light-scrim/50 flex items-end justify-center">
+      <div class="w-full max-w-[390px] bg-light-surface-container-lowest rounded-t-xl p-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-headline text-title-lg text-light-on-surface" data-design-text-token="title-lg">طلب سحب بنكي</h3>
+          <button type="button" onclick="closeWithdrawModal()" class="w-9 h-9 rounded-full bg-light-surface-container-low flex items-center justify-center text-light-on-surface">
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">المبلغ المطلوب (الحد الأدنى 100 درهم)</span>
+          <input type="number" value="2500" class="rounded-lg border-light-outline-variant bg-light-surface font-mono text-title-md tabular-nums">
+        </label>
+        <div class="bg-light-surface-container-low rounded-lg p-3">
+          <span class="font-label text-label-sm text-light-on-surface-variant block" data-design-text-token="label-sm">الحساب البنكي المعتمد</span>
+          <span class="font-mono text-mono-md text-light-on-surface tabular-nums" data-design-text-token="mono-md">RIB: 007 780 0004512000308841 22</span>
+        </div>
+        <button type="button" onclick="closeWithdrawModal()" class="w-full py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg" data-design-text-token="label-lg">تأكيد السحب</button>
+      </div>
+    </div>
+
+    <!-- Shared Bottom Navigation (5 Main Transporter Tabs) -->
+    <nav aria-label="التنقل الرئيسي لمنصة النقل" class="fixed bottom-0 left-0 right-0 max-w-[390px] mx-auto bg-light-surface-container-lowest border-t border-light-outline-variant/40 px-2 py-2 grid grid-cols-5 items-center z-40">
+      <a href="#requests" class="flex flex-col items-center gap-1 text-light-on-surface-variant py-1 hover:text-light-primary">
+        <span class="material-symbols-outlined">local_shipping</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">الطلبات</span>
+      </a>
+      <a href="#trips" class="relative flex flex-col items-center gap-1 text-light-on-surface-variant py-1 hover:text-light-primary">
+        <span class="material-symbols-outlined">route</span>
+        <span class="absolute top-0 left-3 px-1.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm tabular-nums">2</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">رحلاتي</span>
+      </a>
+      <a href="#map" class="flex flex-col items-center gap-1 text-light-on-surface-variant py-1 hover:text-light-primary">
+        <span class="material-symbols-outlined">map</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">الخريطة</span>
+      </a>
+      <a href="#wallet" aria-current="page" class="flex flex-col items-center gap-1 text-light-primary py-1">
+        <span class="material-symbols-outlined" style="font-variation-settings: &#39;FILL&#39; 1;">account_balance_wallet</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">أرباحي</span>
+      </a>
+      <a href="#account" class="flex flex-col items-center gap-1 text-light-on-surface-variant py-1 hover:text-light-primary">
+        <span class="material-symbols-outlined">person</span>
+        <span class="font-label text-label-sm" data-design-text-token="label-sm">حسابي</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    function openWithdrawModal() { document.getElementById('withdraw-modal').hidden = false; }
+    function closeWithdrawModal() { document.getElementById('withdraw-modal').hidden = true; }
+  </script>
+
+
+</body></html>

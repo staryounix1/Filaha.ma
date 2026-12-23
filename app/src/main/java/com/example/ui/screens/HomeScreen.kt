@@ -6,20 +6,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -29,25 +27,43 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
-import com.example.data.FellahSampleData
-import com.example.model.FarmCategory
 import com.example.model.FellahScreen
 import com.example.model.Product
 import com.example.model.UserRole
-import com.example.ui.components.FellahProductCard
+import com.example.state.formatMad
 import com.example.ui.components.FellahSearchBar
 import com.example.ui.theme.*
+import com.example.util.rememberUriImageBitmap
+
+private data class TraderCategoryTile(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val tintColor: Color,
+    val containerColor: Color,
+)
+
+private val traderCategoryTiles = listOf(
+    TraderCategoryTile("produce", "خضر وفواكه", Icons.Rounded.Eco, Color(0xFF0E6E2B), Color(0xFFDCFCE7)),
+    TraderCategoryTile("crops", "محاصيل", Icons.Rounded.Grass, Color(0xFF92400E), Color(0xFFFEF3C7)),
+    TraderCategoryTile("oil_honey", "زيت وعسل", Icons.Rounded.WaterDrop, Color(0xFFA16207), Color(0xFFFEF9C3)),
+    TraderCategoryTile("livestock", "مواشي", Icons.Rounded.Pets, Color(0xFF9A3412), Color(0xFFFFEDD5)),
+    TraderCategoryTile("seeds", "بذور", Icons.Rounded.Spa, Color(0xFF065F46), Color(0xFFD1FAE5)),
+    TraderCategoryTile("equipment", "معدات", Icons.Rounded.PrecisionManufacturing, Color(0xFF1E40AF), Color(0xFFDBEAFE)),
+    TraderCategoryTile("fodder", "أعلاف", Icons.Rounded.Agriculture, Color(0xFF5B21B6), Color(0xFFEDE9FE)),
+    TraderCategoryTile("dates", "تمور", Icons.Rounded.BakeryDining, Color(0xFF991B1B), Color(0xFFFEE2E2)),
+)
 
 /**
- * Screen fellah_market_3: Main Marketplace Home Screen.
+ * Trader Screen 1 (html__18): السوق (الرئيسية).
+ * Strictly isolated for Trader/Buyer role with zero Farmer or Admin portals.
  */
 @Composable
 fun HomeScreen(
     searchQuery: String,
     favoriteIds: Set<String>,
     products: List<Product>,
-    userRole: UserRole = UserRole.BUYER,
+    userRole: UserRole = UserRole.TRADER,
     onSearchChange: (String) -> Unit,
     onCategoryClick: (String) -> Unit,
     onViewAllCatalog: () -> Unit,
@@ -56,396 +72,383 @@ fun HomeScreen(
     onAddToCart: (Product) -> Unit,
     onNavigate: (FellahScreen) -> Unit,
 ) {
-    val promoTarget = if (userRole == UserRole.FARMER) FellahScreen.FARMER_DASHBOARD else FellahScreen.CATALOG
-    val featuredOffers = products.filter { it.isFeaturedOffer }
-    val filteredProducts = if (searchQuery.isBlank()) featuredOffers
-    else products.filter { it.nameAr.contains(searchQuery) || it.subtitleAr.contains(searchQuery) }
+    val cs = MaterialTheme.colorScheme
+    val activeProducts = remember(products, searchQuery) {
+        val visible = products.filter { !it.isPaused }
+        if (searchQuery.isBlank()) {
+            visible
+        } else {
+            val q = searchQuery.trim()
+            visible.filter {
+                it.nameAr.contains(q, ignoreCase = true) ||
+                    it.originAr.contains(q, ignoreCase = true) ||
+                    it.sellerNameAr.contains(q, ignoreCase = true)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(SurfaceCanvas),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+            .background(cs.background),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Floating search bar
+        // Search Bar + Quick Filter shortcut to Catalog
         item {
             FellahSearchBar(
                 query = searchQuery,
                 onQueryChange = onSearchChange,
+                placeholder = "ابحث عن طماطم، بطاطس، تعاونية...",
                 onFilterClick = onViewAllCatalog,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.testTag("trader_home_search"),
             )
         }
 
-        // Hero Banner: حصاد اليوم 🌾
+        // B2B Hero Banner (matches html__18)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(178.dp)
-                    .shadow(8.dp, RoundedCornerShape(24.dp), spotColor = FarmGreenDeep.copy(alpha = 0.25f))
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { onViewAllCatalog() },
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = cs.primaryContainer,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_home_hero),
-                    contentDescription = "حصاد اليوم",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    FarmGreenDeep.copy(alpha = 0.15f),
-                                    FarmGreenDeep.copy(alpha = 0.86f),
-                                ),
-                            ),
-                        ),
-                )
                 Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = HarvestGold,
-                    ) {
-                        Text(
-                            text = "حصاد اليوم 🌾",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = OnSurfaceCharcoal,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        )
-                    }
                     Text(
-                        text = "منتجات فلاحية\nطبيعية 100%",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = SurfaceLowest,
+                        text = "تسوّق بالجملة مباشرة من الفلاح",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = cs.onPrimaryContainer,
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Button(
-                        onClick = onViewAllCatalog,
-                        shape = RoundedCornerShape(999.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SurfaceLowest,
-                            contentColor = FarmGreenPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        modifier = Modifier.heightIn(min = 40.dp).testTag("hero_shop_now"),
+                    Text(
+                        text = "اطرح مناقصة أو اطلب توريداً فورياً بأسعار الضيعة وجودة ONSSA",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onPrimaryContainer.copy(alpha = 0.88f),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("تسوق الآن", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        Button(
+                            onClick = { onNavigate(FellahScreen.CREATE_RFQ) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = cs.surfaceContainerLowest,
+                                contentColor = cs.primary,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("trader_banner_rfq_button"),
+                        ) {
+                            Icon(Icons.Rounded.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("طلب جملة (RFQ)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                        FilledTonalButton(
+                            onClick = onViewAllCatalog,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = cs.onPrimaryContainer.copy(alpha = 0.16f),
+                                contentColor = cs.onPrimaryContainer,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("trader_banner_catalog_button"),
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("الكتالوج الكامل", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
                     }
                 }
             }
         }
 
-        // 4x2 Agricultural Categories Grid
+        // 8 Categories Grid (4x2)
         item {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                SectionHeaderRow(
-                    title = "الأقسام الفلاحية",
-                    actionLabel = "عرض الكل",
-                    onAction = onViewAllCatalog,
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "الأقسام الثمانية",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = cs.onSurface,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                val rows = FellahSampleData.categories.chunked(4)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rows.forEach { rowItems ->
+                    traderCategoryTiles.chunked(4).forEach { rowTiles ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            rowItems.forEach { cat ->
-                                CategoryTile(
-                                    category = cat,
-                                    onClick = { onCategoryClick(cat.id) },
-                                    modifier = Modifier.weight(1f),
+                            rowTiles.forEach { tile ->
+                                Surface(
+                                    onClick = { onCategoryClick(tile.id) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = cs.surfaceContainerLowest,
+                                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 84.dp)
+                                        .testTag("trader_cat_${tile.id}"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(tile.containerColor),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = tile.icon,
+                                                contentDescription = tile.label,
+                                                tint = tile.tintColor,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = tile.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = cs.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section Header: عروض اليوم وأحدث المحاصيل + عرض الكل
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "عروض اليوم وأحدث المحاصيل",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = cs.onSurface,
+                )
+                TextButton(
+                    onClick = onViewAllCatalog,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("trader_home_view_all"),
+                ) {
+                    Text(
+                        text = "عرض الكل",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = cs.primary,
+                    )
+                }
+            }
+        }
+
+        if (activeProducts.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = cs.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.SearchOff, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(36.dp))
+                        Text("لا توجد محاصيل مطابقة لبحثك", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = cs.onSurface)
+                        TextButton(onClick = { onSearchChange("") }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("إظهار جميع المحاصيل")
+                        }
+                    }
+                }
+            }
+        } else {
+            items(activeProducts.take(10), key = { it.id }) { product ->
+                TraderHomeProductCard(
+                    product = product,
+                    isFavorite = product.id in favoriteIds,
+                    onOpenDetails = { onProductClick(product) },
+                    onToggleFavorite = { onFavoriteClick(product.id) },
+                    onAddToCart = { onAddToCart(product) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TraderHomeProductCard(
+    product: Product,
+    isFavorite: Boolean,
+    onOpenDetails: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onAddToCart: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val uriBitmap = rememberUriImageBitmap(product.imageUri ?: product.imageUris.firstOrNull())
+    val hasOnssa = !product.certAr.contains("بدون")
+    val minOrderLabel = if (product.minOrderQty > 1) "${product.minOrderQty} ${product.unitAr}" else "50 كغ"
+
+    Surface(
+        onClick = onOpenDetails,
+        shape = RoundedCornerShape(22.dp),
+        color = cs.surfaceContainerLowest,
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("trader_product_card_${product.id}"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (uriBitmap != null) {
+                    Image(
+                        bitmap = uriBitmap,
+                        contentDescription = product.nameAr,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = product.imageRes),
+                        contentDescription = product.nameAr,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (hasOnssa) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = cs.primary.copy(alpha = 0.12f)) {
+                                Text(
+                                    text = "ONSSA",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (product.isFeaturedOffer || product.badgeText != null) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = cs.secondaryContainer) {
+                                Text(
+                                    text = product.badgeText ?: "عرض اليوم",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // Latest Offers Horizontal Carousel
-        item {
-            Column {
-                SectionHeaderRow(
-                    title = "🔥 أحدث العروض",
-                    actionLabel = "عرض الكل",
-                    onAction = onViewAllCatalog,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(filteredProducts, key = { it.id }) { product ->
-                        FellahProductCard(
-                            product = product,
-                            isFavorite = product.id in favoriteIds,
-                            onProductClick = { onProductClick(product) },
-                            onFavoriteClick = { onFavoriteClick(product.id) },
-                            onAddToCart = { onAddToCart(product) },
-                            modifier = Modifier.width(172.dp),
-                        )
-                    }
+                    Text(
+                        text = product.nameAr,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${product.sellerNameAr} • ${product.originAr}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            }
-        }
 
-        // Quick-access promo card: مع Fellah-Market
-        item {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clickable { onNavigate(promoTarget) },
-                shape = RoundedCornerShape(20.dp),
-                color = FarmGreenPrimary,
-                shadowElevation = 4.dp,
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("trader_fav_${product.id}"),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = SurfaceLowest.copy(alpha = 0.16f),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = FarmGreenFixed, modifier = Modifier.size(14.dp))
-                                Text("مع Fellah-Market", style = MaterialTheme.typography.labelSmall, color = SurfaceLowest)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = if (userRole == UserRole.FARMER) "زراعة أسهل .. وبيع أسرع" else "تسوق مباشر .. من الأرض إليك",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = SurfaceLowest,
-                        )
-                        Text(
-                            text = "انضم لآلاف الفلاحين والمشترين في أكبر منصة فلاحية ذكية بالمغرب.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SurfaceLowest.copy(alpha = 0.9f),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = SurfaceLowest,
-                            modifier = Modifier.clickable { onNavigate(promoTarget) },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text("اكتشف المزيد", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = FarmGreenPrimary)
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Image(
-                        painter = painterResource(id = R.drawable.img_tractor_promo),
-                        contentDescription = "معدات فلاحية",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(92.dp)
-                            .clip(RoundedCornerShape(16.dp)),
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة للمفضلة",
+                        tint = if (isFavorite) cs.error else cs.onSurfaceVariant,
                     )
                 }
             }
-        }
 
-        // Value Proposition Strip (3 cards)
-        item {
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                ValuePropCard(Icons.Rounded.LocalShipping, "توصيل للمزرعة", "خلال 24-48 ساعة", Modifier.weight(1f)) {
-                    onNavigate(FellahScreen.ORDERS)
+                Column {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = formatMad(product.priceMad),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = cs.primary,
+                        )
+                        Text(
+                            text = "/ ${product.unitAr}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "الحد الأدنى: $minOrderLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                    )
                 }
-                ValuePropCard(Icons.Rounded.VerifiedUser, "جودة مضمونة", "100% منتج بلدي", Modifier.weight(1f)) {
-                    onViewAllCatalog()
-                }
-                ValuePropCard(Icons.Rounded.SupportAgent, "إرشاد فلاحي", "دعم مستمر مجاني", Modifier.weight(1f)) {
-                    onNavigate(FellahScreen.SUPPORT_CHAT)
+
+                Button(
+                    onClick = onAddToCart,
+                    shape = RoundedCornerShape(999.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("trader_add_cart_${product.id}"),
+                ) {
+                    Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("أضف للسلة", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
-        }
-
-        // Quick Tools Shortcut Strip (Weather, Wholesale B2B, Admin)
-        item {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Text(
-                    text = "بوابات وخدمات متخصصة",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = OnSurfaceCharcoal,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PortalChip("الطقس الفلاحي", Icons.Rounded.WbSunny, HarvestGold, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.WEATHER)
-                    }
-                    PortalChip("فضاء الجملة", Icons.Rounded.Storefront, FarmGreenPrimary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.WHOLESALER)
-                    }
-                    PortalChip("لوحة الفلاح", Icons.Rounded.Agriculture, LoamSecondary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.FARMER_DASHBOARD)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeaderRow(
-    title: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = OnSurfaceCharcoal,
-        )
-        TextButton(onClick = onAction) {
-            Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = FarmGreenPrimary)
-            Spacer(modifier = Modifier.width(2.dp))
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-@Composable
-private fun CategoryTile(
-    category: FarmCategory,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clickable { onClick() }
-            .testTag("category_tile_${category.id}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
-            shape = RoundedCornerShape(16.dp),
-            color = SurfaceLowest,
-            border = BorderStroke(1.dp, CardBorderSage),
-            shadowElevation = 2.dp,
-        ) {
-            Image(
-                painter = painterResource(id = category.imageRes),
-                contentDescription = category.titleAr,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(10.dp)),
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = category.titleAr,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = OnSurfaceCharcoal,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun ValuePropCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier.clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = SurfaceLowest,
-        border = BorderStroke(1.dp, CardBorderSage),
-    ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(FarmGreenPrimary.copy(alpha = 0.1f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(20.dp))
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal, maxLines = 1, textAlign = TextAlign.Center)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = OutlineSage, maxLines = 1, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-@Composable
-private fun PortalChip(
-    label: String,
-    icon: ImageVector,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        color = tint.copy(alpha = 0.1f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.28f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal, maxLines = 1)
         }
     }
 }

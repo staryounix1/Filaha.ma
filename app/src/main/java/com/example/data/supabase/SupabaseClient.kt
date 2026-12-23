@@ -333,4 +333,42 @@ class SupabaseClient(
             SupabaseResult.Error(e.message ?: "تعذر حذف البيانات")
         }
     }
+
+    // ------------------------------------------------------------------------
+    // Supabase Storage Upload
+    // ------------------------------------------------------------------------
+
+    suspend fun uploadObject(
+        bucket: String,
+        objectPath: String,
+        bytes: ByteArray,
+        contentType: String = "image/jpeg",
+        upsert: Boolean = true,
+    ): SupabaseResult<String> = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured) return@withContext SupabaseResult.NotConfigured
+        val activeToken = session?.accessToken ?: return@withContext SupabaseResult.Error("يرجى تسجيل الدخول لرفع الصور")
+        val cleanPath = objectPath.trimStart('/')
+        val url = buildUrl("/storage/v1/object/$bucket/$cleanPath")
+            ?: return@withContext SupabaseResult.Error("رابط رفع الملف غير صالح")
+        val mediaType = contentType.toMediaType()
+        val req = Request.Builder()
+            .url(url)
+            .header("apikey", SupabaseConfig.anonKey)
+            .header("Authorization", "Bearer $activeToken")
+            .header("x-upsert", if (upsert) "true" else "false")
+            .post(bytes.toRequestBody(mediaType))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    return@withContext SupabaseResult.Error(parseErrorMessage(text, res.code), res.code)
+                }
+                val publicUrl = "${SupabaseConfig.baseUrl}/storage/v1/object/public/$bucket/$cleanPath"
+                SupabaseResult.Success(publicUrl)
+            }
+        } catch (e: Exception) {
+            SupabaseResult.Error(e.message ?: "تعذر رفع الصورة إلى السحابة")
+        }
+    }
 }

@@ -21,12 +21,14 @@ import java.util.Locale
 data class FellahUiState(
     val currentScreen: FellahScreen = FellahScreen.WELCOME,
     val backStack: List<FellahScreen> = emptyList(),
-    val userRole: UserRole = UserRole.BUYER,
-    val userName: String = "أحمد العلوي",
-    val userEmail: String = "ahmed.alaoui@fellahmarket.ma",
+    val userRole: UserRole = UserRole.FARMER,
+    val userName: String = "تعاونية سوس الفلاحية",
+    val userEmail: String = "",
     val userPhone: String = "+212 6 12 34 56 78",
     val selectedLanguage: String = "العربية",
     val isLoggedIn: Boolean = false,
+    val authError: String? = null,
+    val authLoading: Boolean = false,
     val products: List<Product> = FellahSampleData.products,
     val favoriteIds: Set<String> = setOf("p_tomato", "p_olive_oil"),
     val selectedCategoryId: String = "all",
@@ -89,6 +91,20 @@ data class FellahUiState(
     val supabaseSyncing: Boolean = false,
     val supabaseStatusText: String = if (SupabaseConfig.isConfigured) "جاهز للمزامنة السحابية" else "بانتظار إعداد مفاتيح Supabase",
     val authUserId: String? = null,
+    val cropDraft: PendingCropDraft = PendingCropDraft(),
+    val isPublishingCrop: Boolean = false,
+    val incomingOrders: List<IncomingOrder> = defaultSampleIncomingOrders(),
+    val shipments: List<ShipmentTask> = emptyList(),
+    val instantOrderNotifsEnabled: Boolean = true,
+    val transporterAvailable: Boolean = true,
+    val transporterJobs: List<TransporterJob> = defaultSampleTransporterJobs(),
+    val selectedTransporterJobId: String = "#TRN-4092",
+    val activeTrackedTripId: String = "#TRP-9041",
+    val transporterWalletBalanceMad: Double = 6850.0,
+    val transporterPendingBalanceMad: Double = 2200.0,
+    val transporterWalletTransactions: List<WalletTransaction> = defaultTransporterTransactions(),
+    val vehicleProfile: VehicleProfile = VehicleProfile(),
+    val incidentReports: List<FieldIncidentReport> = emptyList(),
     val snackbarMessage: String? = null,
 ) {
     val cartBadgeCount: Int get() = cartItems.sumOf { it.quantity }
@@ -116,6 +132,281 @@ data class FellahUiState(
     val cartTotal: Double
         get() = if (cartItems.none { it.selected }) 0.0 else (selectedCartSubtotal + effectiveDeliveryFee - cartDiscount).coerceAtLeast(0.0)
     val unreadNotifications: Int get() = notifications.count { it.unread }
+    val newIncomingOrdersCount: Int get() = incomingOrders.count { it.stage == FarmerOrderStage.NEW }
+    val activeTransporterTripsCount: Int
+        get() = transporterJobs.count {
+            it.status in setOf(
+                TransporterTripStatus.IN_TRANSIT,
+                TransporterTripStatus.BOOKED,
+                TransporterTripStatus.LOADING,
+            )
+        }
+    val selectedTransporterJob: TransporterJob
+        get() = transporterJobs.firstOrNull { it.id == selectedTransporterJobId }
+            ?: transporterJobs.first()
+    val activeTrackedTrip: TransporterJob
+        get() = transporterJobs.firstOrNull { it.id == activeTrackedTripId }
+            ?: transporterJobs.firstOrNull { it.status == TransporterTripStatus.IN_TRANSIT }
+            ?: transporterJobs.first()
+}
+
+private fun defaultSampleIncomingOrders(): List<IncomingOrder> = listOf(
+    IncomingOrder(
+        id = "#ORD-8842",
+        traderNameAr = "شركة الأطلس للخضر والفواكه",
+        itemsSummaryAr = "طماطم دائرية ممتازة • 40 صندوق (1,200 كغ)",
+        locationAr = "سوق الجملة — الدار البيضاء",
+        totalMad = 4200.0,
+        stage = FarmerOrderStage.NEW,
+        estimatedWeightKg = 1200,
+    ),
+    IncomingOrder(
+        id = "#ORD-8839",
+        traderNameAr = "متجر البركة للجملة",
+        itemsSummaryAr = "برتقال نافيل سوس • 25 صندوق (500 كغ)",
+        locationAr = "حي المسيرة — مراكش",
+        totalMad = 2100.0,
+        stage = FarmerOrderStage.NEW,
+        estimatedWeightKg = 500,
+    ),
+    IncomingOrder(
+        id = "#ORD-8831",
+        traderNameAr = "مؤسسة الوفاق للتوزيع",
+        itemsSummaryAr = "بطاطس بيضاء طرية • 30 كيس (1,500 كغ)",
+        locationAr = "المنطقة الصناعية — الرباط",
+        totalMad = 5700.0,
+        stage = FarmerOrderStage.PREPARING,
+        estimatedWeightKg = 1500,
+    ),
+    IncomingOrder(
+        id = "#ORD-8824",
+        traderNameAr = "أسواق الجنوب الكبرى",
+        itemsSummaryAr = "طماطم دائرية ممتازة • 20 صندوق (600 كغ)",
+        locationAr = "سوق إنزكان للجملة — أكادير",
+        totalMad = 2400.0,
+        stage = FarmerOrderStage.WAITING_TRANSPORT,
+        shipmentNoteAr = "تم إرسال طلب شحن إلى أصحاب النقل",
+        estimatedWeightKg = 600,
+    ),
+    IncomingOrder(
+        id = "#ORD-8810",
+        traderNameAr = "تعاونية الشمال التجارية",
+        itemsSummaryAr = "حوامض سوس موسمية • 50 صندوق (1,000 كغ)",
+        locationAr = "طنجة المتوسط",
+        totalMad = 6400.0,
+        stage = FarmerOrderStage.COMPLETED,
+        estimatedWeightKg = 1000,
+        dateLabel = "21 ديسمبر 2026",
+    ),
+)
+
+private fun defaultSampleTransporterJobs(): List<TransporterJob> = listOf(
+    TransporterJob(
+        id = "#TRN-4092",
+        originTitleAr = "أولاد تايمة (سوس ماسة)",
+        originAddressAr = "دوار الكدية، أولاد تايمة — سوس ماسة",
+        farmerNameAr = "تعاونية سوس الفلاحية",
+        destinationTitleAr = "الدار البيضاء",
+        destinationAddressAr = "المنطقة اللوجستية مولاي رشيد، الدار البيضاء",
+        traderNameAr = "شركة الأطلس للخضر",
+        productTitleAr = "طماطم دائرية ممتازة",
+        cargoSummaryAr = "طماطم دائرية • 140 صندوق (3.5 طن) • 460 كم",
+        weightLabelAr = "140 صندوق (3.5 طن)",
+        distanceKm = 460,
+        remainingKm = 460,
+        feeMad = 2400.0,
+        requiresCooling = true,
+        coolingTempLabel = "4°C",
+        pickupScheduleLabel = "اليوم 16:00",
+        status = TransporterTripStatus.OPEN,
+        originLat = 30.3970,
+        originLng = -9.2111,
+        destLat = 33.5731,
+        destLng = -7.5898,
+        currentLat = 30.3970,
+        currentLng = -9.2111,
+    ),
+    TransporterJob(
+        id = "#TRN-4095",
+        originTitleAr = "مكناس (فاس مكناس)",
+        originAddressAr = "طريق الحاجب، مكناس — فاس مكناس",
+        farmerNameAr = "تعاونية سايس الفلاحية",
+        destinationTitleAr = "الرباط",
+        destinationAddressAr = "سوق الجملة العكاري، الرباط",
+        traderNameAr = "مؤسسة الوفاق للتوزيع",
+        productTitleAr = "بطاطس موسمية",
+        cargoSummaryAr = "بطاطس موسمية • 180 كيس (5 طن) • 145 كم",
+        weightLabelAr = "180 كيس (5 طن)",
+        distanceKm = 145,
+        remainingKm = 145,
+        feeMad = 1150.0,
+        requiresCooling = false,
+        coolingTempLabel = "نقل عادي",
+        pickupScheduleLabel = "اليوم 18:00",
+        status = TransporterTripStatus.OPEN,
+        originLat = 33.8935,
+        originLng = -5.5473,
+        destLat = 34.0209,
+        destLng = -6.8416,
+        currentLat = 33.8935,
+        currentLng = -5.5473,
+    ),
+    TransporterJob(
+        id = "#TRN-4099",
+        originTitleAr = "أكادير",
+        originAddressAr = "منطقة أيت ملول الفلاحية، أكادير",
+        farmerNameAr = "مزارع سوس للخوامض",
+        destinationTitleAr = "مراكش (سوق الجملة)",
+        destinationAddressAr = "سوق الجملة المسيرة، مراكش",
+        traderNameAr = "متجر البركة للجملة",
+        productTitleAr = "حوامض برتقال",
+        cargoSummaryAr = "حوامض برتقال • 100 صندوق (2.5 طن) • 250 كم",
+        weightLabelAr = "100 صندوق (2.5 طن)",
+        distanceKm = 250,
+        remainingKm = 250,
+        feeMad = 1350.0,
+        requiresCooling = true,
+        coolingTempLabel = "6°C",
+        pickupScheduleLabel = "غداً 08:00",
+        status = TransporterTripStatus.OPEN,
+        originLat = 30.4278,
+        originLng = -9.5981,
+        destLat = 31.6295,
+        destLng = -7.9811,
+        currentLat = 30.4278,
+        currentLng = -9.5981,
+    ),
+    TransporterJob(
+        id = "#TRP-9041",
+        originTitleAr = "أولاد تايمة",
+        originAddressAr = "دوار الكدية، أولاد تايمة — سوس ماسة",
+        farmerNameAr = "تعاونية سوس",
+        destinationTitleAr = "الدار البيضاء (سوق الجملة)",
+        destinationAddressAr = "المنطقة اللوجستية مولاي رشيد، الدار البيضاء",
+        traderNameAr = "شركة الأطلس للخضر",
+        productTitleAr = "طماطم دائرية ممتازة",
+        cargoSummaryAr = "140 صندوق (3.5 طن) • مبردة",
+        weightLabelAr = "140 صندوق (3.5 طن)",
+        distanceKm = 460,
+        remainingKm = 120,
+        feeMad = 2200.0,
+        requiresCooling = true,
+        coolingTempLabel = "4°C",
+        pickupScheduleLabel = "اليوم 08:15",
+        status = TransporterTripStatus.IN_TRANSIT,
+        executionStep = 3,
+        originLat = 30.3970,
+        originLng = -9.2111,
+        destLat = 33.5731,
+        destLng = -7.5898,
+        currentLat = 32.7850,
+        currentLng = -7.7520,
+        etaLabelAr = "1 س 25 د",
+        speedKmh = 78,
+        coolerTempActual = "4.2°C",
+    ),
+    TransporterJob(
+        id = "#TRP-9044",
+        originTitleAr = "بركان",
+        originAddressAr = "سهول تريفة، بركان — الجهة الشرقية",
+        farmerNameAr = "مزارع الشرق",
+        destinationTitleAr = "طنجة (الميناء المتوسطي)",
+        destinationAddressAr = "المنطقة اللوجستية طنجة المتوسط",
+        traderNameAr = "مجموعة الشمال",
+        productTitleAr = "كلمانتين بركان الممتاز",
+        cargoSummaryAr = "4 طن • مبردة",
+        weightLabelAr = "160 صندوق (4 طن)",
+        distanceKm = 530,
+        remainingKm = 530,
+        feeMad = 2850.0,
+        requiresCooling = true,
+        coolingTempLabel = "5°C",
+        pickupScheduleLabel = "محجوزة — غداً 07:00",
+        status = TransporterTripStatus.BOOKED,
+        executionStep = 0,
+        originLat = 34.9200,
+        originLng = -2.3200,
+        destLat = 35.7595,
+        destLng = -5.8340,
+        currentLat = 34.9200,
+        currentLng = -2.3200,
+        etaLabelAr = "5 س 40 د",
+        speedKmh = 0,
+        coolerTempActual = "5.0°C",
+    ),
+    TransporterJob(
+        id = "#TRP-9038",
+        originTitleAr = "أكادير",
+        originAddressAr = "اشتوكة أيت باها — سوس ماسة",
+        farmerNameAr = "تعاونية الأمل",
+        destinationTitleAr = "الرباط",
+        destinationAddressAr = "سوق الجملة العكاري، الرباط",
+        traderNameAr = "أسواق العاصمة",
+        productTitleAr = "بواكر وخضروات طازجة",
+        cargoSummaryAr = "3 طن • مبردة",
+        weightLabelAr = "120 صندوق (3 طن)",
+        distanceKm = 510,
+        remainingKm = 0,
+        feeMad = 1850.0,
+        requiresCooling = true,
+        coolingTempLabel = "4°C",
+        status = TransporterTripStatus.COMPLETED,
+        executionStep = 5,
+        completedDateLabel = "21 دجنبر 2026",
+    ),
+    TransporterJob(
+        id = "#TRP-9032",
+        originTitleAr = "مكناس",
+        originAddressAr = "سهل سايس، مكناس",
+        farmerNameAr = "ضيعات الأطلس",
+        destinationTitleAr = "فاس",
+        destinationAddressAr = "سوق الجملة بنسودة، فاس",
+        traderNameAr = "تعاونية فاس",
+        productTitleAr = "زيتون وبصل موسمي",
+        cargoSummaryAr = "2 طن • نقل عادي",
+        weightLabelAr = "80 كيس (2 طن)",
+        distanceKm = 65,
+        remainingKm = 0,
+        feeMad = 920.0,
+        requiresCooling = false,
+        coolingTempLabel = "نقل عادي",
+        status = TransporterTripStatus.COMPLETED,
+        executionStep = 5,
+        completedDateLabel = "19 دجنبر 2026",
+    ),
+)
+
+private fun defaultTransporterTransactions(): List<WalletTransaction> = listOf(
+    WalletTransaction("ttx_1", "رحلة #TRP-9038 (أكادير ← الرباط)", "مكتملة • 21 دجنبر 2026", 1850.0, true, "مكتملة"),
+    WalletTransaction("ttx_2", "رحلة #TRP-9032 (مكناس ← فاس)", "مكتملة • 19 دجنبر 2026", 920.0, true, "مكتملة"),
+    WalletTransaction("ttx_3", "تحويل بنكي (التجاري وفابنك)", "تم الصرف • 15 دجنبر 2026", 4000.0, false, "تم الصرف"),
+)
+
+private fun homeScreenForRole(role: UserRole): FellahScreen = when (role) {
+    UserRole.FARMER -> FellahScreen.FARMER_HOME
+    UserRole.TRADER -> FellahScreen.HOME
+    UserRole.TRANSPORTER -> FellahScreen.TRANSPORTER_HOME
+}
+
+private fun translateAuthError(raw: String): String {
+    val msg = raw.lowercase(Locale.US)
+    return when {
+        msg.contains("invalid login credentials") || msg.contains("invalid_credentials") ->
+            "البريد الإلكتروني أو كلمة المرور غير صحيحة. تأكد من البيانات أو أنشئ حساباً جديداً."
+        msg.contains("email not confirmed") ->
+            "يرجى تأكيد بريدك الإلكتروني عبر الرابط المرسل إليك قبل تسجيل الدخول."
+        msg.contains("user already registered") || msg.contains("already been registered") ->
+            "هذا البريد الإلكتروني مسجل مسبقاً. اختر تبويب تسجيل الدخول."
+        msg.contains("password should be at least") || msg.contains("weak_password") ->
+            "كلمة المرور ضعيفة: يجب أن تتكون من 6 أحرف على الأقل."
+        msg.contains("unable to validate email") || msg.contains("invalid format") ->
+            "صيغة البريد الإلكتروني غير صحيحة."
+        msg.contains("rate limit") || msg.contains("too many requests") ->
+            "محاولات كثيرة جداً. يرجى الانتظار دقيقة ثم المحاولة مجدداً."
+        msg.contains("unable to resolve host") || msg.contains("failed to connect") || msg.contains("timeout") ->
+            "تعذر الاتصال بالإنترنت أو خادم Supabase. تحقق من اتصالك."
+        else -> raw.ifBlank { "حدث خطأ غير متوقع أثناء المصادقة. حاول مرة أخرى." }
+    }
 }
 
 class FellahViewModel : ViewModel() {
@@ -241,6 +532,71 @@ class FellahViewModel : ViewModel() {
                     }
                     else -> Unit
                 }
+                when (val incRes = supabase.fetchIncomingOrders()) {
+                    is SupabaseResult.Success -> if (incRes.data.isNotEmpty()) {
+                        _uiState.update { it.copy(incomingOrders = incRes.data) }
+                        syncedAny = true
+                    }
+                    else -> Unit
+                }
+                when (val shpRes = supabase.fetchFarmerShipments()) {
+                    is SupabaseResult.Success -> if (shpRes.data.isNotEmpty()) {
+                        _uiState.update { it.copy(shipments = shpRes.data) }
+                        syncedAny = true
+                    }
+                    else -> Unit
+                }
+                when (val trnRes = supabase.fetchTransporterShipments()) {
+                    is SupabaseResult.Success -> if (trnRes.data.isNotEmpty()) {
+                        _uiState.update { state ->
+                            val existingSupabaseIds = state.transporterJobs.mapNotNull { it.supabaseShipmentId }.toSet()
+                            val incomingJobs = trnRes.data
+                                .filter { it.id !in existingSupabaseIds }
+                                .map { shp ->
+                                    TransporterJob(
+                                        id = "#SHP-${shp.id.takeLast(4).uppercase(Locale.US)}",
+                                        orderId = shp.orderId,
+                                        supabaseShipmentId = shp.id,
+                                        originTitleAr = shp.pickupRegion.ifBlank { "جهة سوس ماسة" },
+                                        originAddressAr = shp.pickupRegion.ifBlank { "منطقة الإنتاج الفلاحية" },
+                                        farmerNameAr = "تعاونية فلاحية مسجلة",
+                                        destinationTitleAr = shp.dropoffAddress.ifBlank { "سوق الجملة" },
+                                        destinationAddressAr = shp.dropoffAddress.ifBlank { "مخزن التاجر" },
+                                        traderNameAr = "تاجر فلاح ماركت",
+                                        productTitleAr = shp.cargoSummary.ifBlank { "محاصيل زراعية" },
+                                        cargoSummaryAr = "${shp.cargoSummary} • ${shp.estimatedWeightKg} كغ",
+                                        weightLabelAr = "${shp.estimatedWeightKg} كغ",
+                                        distanceKm = 320,
+                                        remainingKm = 320,
+                                        feeMad = shp.feeMad,
+                                        requiresCooling = true,
+                                        coolingTempLabel = "4°C",
+                                        status = when (shp.status.uppercase(Locale.US)) {
+                                            "OPEN" -> TransporterTripStatus.OPEN
+                                            "ASSIGNED" -> TransporterTripStatus.BOOKED
+                                            "PICKED_UP" -> TransporterTripStatus.LOADING
+                                            "IN_TRANSIT" -> TransporterTripStatus.IN_TRANSIT
+                                            "DELIVERED" -> TransporterTripStatus.COMPLETED
+                                            "CANCELLED" -> TransporterTripStatus.CANCELLED
+                                            else -> TransporterTripStatus.OPEN
+                                        },
+                                        executionStep = when (shp.status.uppercase(Locale.US)) {
+                                            "ASSIGNED" -> 1
+                                            "PICKED_UP" -> 2
+                                            "IN_TRANSIT" -> 3
+                                            "DELIVERED" -> 5
+                                            else -> 0
+                                        },
+                                    )
+                                }
+                            if (incomingJobs.isNotEmpty()) {
+                                state.copy(transporterJobs = incomingJobs + state.transporterJobs)
+                            } else state
+                        }
+                        syncedAny = true
+                    }
+                    else -> Unit
+                }
             }
             _uiState.update {
                 it.copy(
@@ -287,11 +643,16 @@ class FellahViewModel : ViewModel() {
                     avatarUri = saved?.avatarUri ?: state.avatarUri,
                     rememberMe = saved?.rememberMe ?: state.rememberMe,
                     userName = saved?.userName ?: state.userName,
-                    userEmail = saved?.userEmail ?: state.userEmail,
+                    userEmail = if (saved?.userEmail == "ahmed.alaoui@fellahmarket.ma") "" else (saved?.userEmail ?: state.userEmail),
                     userPhone = saved?.userPhone ?: state.userPhone,
                     cartItems = nextCart,
+                    cropDraft = cache.loadCropDraft() ?: state.cropDraft,
                     liveWeather = cache.loadWeather(saved?.selectedRegion ?: state.selectedRegion),
                 )
+            }
+        } else {
+            cache.loadCropDraft()?.let { draft ->
+                _uiState.update { it.copy(cropDraft = draft) }
             }
         }
     }
@@ -358,10 +719,11 @@ class FellahViewModel : ViewModel() {
     fun navigateBack() {
         _uiState.update { state ->
             val previous = state.backStack.lastOrNull()
+            val roleHome = homeScreenForRole(state.userRole)
             if (previous != null) {
                 state.copy(currentScreen = previous, backStack = state.backStack.dropLast(1))
-            } else if (state.currentScreen != FellahScreen.HOME && state.currentScreen != FellahScreen.WELCOME) {
-                state.copy(currentScreen = FellahScreen.HOME)
+            } else if (state.currentScreen != roleHome && state.currentScreen != FellahScreen.WELCOME) {
+                state.copy(currentScreen = roleHome)
             } else {
                 state
             }
@@ -381,24 +743,51 @@ class FellahViewModel : ViewModel() {
         persistCache()
     }
 
+    fun clearAuthError() {
+        _uiState.update { it.copy(authError = null) }
+    }
+
     fun signIn(name: String, email: String, password: String = "", isRegister: Boolean = false) {
         val cleanEmail = email.trim()
-        val cleanName = name.ifBlank { "أحمد العلوي" }
-        if (!supabase.isConfigured || !cleanEmail.contains("@") || password.isBlank()) {
+        val fallbackName = when (_uiState.value.userRole) {
+            UserRole.FARMER -> "فلاح فلاح ماركت"
+            UserRole.TRADER -> "تاجر فلاح ماركت"
+            UserRole.TRANSPORTER -> "سائق نقل"
+        }
+        val cleanName = name.trim().ifBlank { fallbackName }
+
+        if (!supabase.isConfigured) {
             _uiState.update {
+                val target = homeScreenForRole(it.userRole)
                 it.copy(
                     isLoggedIn = true,
+                    authError = null,
+                    authLoading = false,
                     userName = cleanName,
-                    userEmail = cleanEmail.ifBlank { it.userEmail },
-                    currentScreen = FellahScreen.HOME,
+                    userEmail = cleanEmail,
+                    currentScreen = target,
                     backStack = emptyList(),
-                    snackbarMessage = "مرحباً بك في فلاح ماركت 🌿",
+                    snackbarMessage = "مرحباً بك في فلاح ماركت (وضع المعاينة المحلية)",
                 )
             }
             return
         }
+
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            _uiState.update { it.copy(authError = "يرجى إدخال بريد إلكتروني صحيح.") }
+            return
+        }
+        if (password.isBlank()) {
+            _uiState.update { it.copy(authError = "يرجى إدخال كلمة المرور.") }
+            return
+        }
+        if (isRegister && password.length < 6) {
+            _uiState.update { it.copy(authError = "يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.") }
+            return
+        }
+
         viewModelScope.launch {
-            _uiState.update { it.copy(supabaseSyncing = true) }
+            _uiState.update { it.copy(supabaseSyncing = true, authLoading = true, authError = null) }
             if (isRegister) {
                 when (val res = supabase.signUp(cleanEmail, password, cleanName, _uiState.value.userRole)) {
                     is SupabaseResult.Success -> {
@@ -407,7 +796,8 @@ class FellahViewModel : ViewModel() {
                             _uiState.update {
                                 it.copy(
                                     supabaseSyncing = false,
-                                    snackbarMessage = "تم إنشاء الحساب! يرجى تأكيد بريدك الإلكتروني ثم تسجيل الدخول.",
+                                    authLoading = false,
+                                    authError = "تم إنشاء الحساب! يرجى تأكيد بريدك الإلكتروني ثم تسجيل الدخول.",
                                 )
                             }
                         } else {
@@ -418,62 +808,75 @@ class FellahViewModel : ViewModel() {
                                 role = _uiState.value.userRole,
                                 region = _uiState.value.selectedRegion,
                             )
+                            val targetRole = _uiState.value.userRole
                             _uiState.update {
                                 it.copy(
                                     isLoggedIn = true,
                                     supabaseSyncing = false,
+                                    authLoading = false,
+                                    authError = null,
                                     authUserId = sess.userId,
                                     userName = sess.fullName.ifBlank { cleanName },
                                     userEmail = sess.email,
                                     supabaseStatusText = "متصل بـ Supabase",
-                                    currentScreen = FellahScreen.HOME,
+                                    currentScreen = homeScreenForRole(targetRole),
                                     backStack = emptyList(),
                                     snackbarMessage = "تم إنشاء حسابك والاتصال بـ Supabase بنجاح 🌿",
                                 )
                             }
+                            persistCache()
                             syncFromSupabaseIfConfigured()
                         }
                     }
                     is SupabaseResult.Error -> {
+                        val friendly = translateAuthError(res.message)
                         _uiState.update {
                             it.copy(
                                 supabaseSyncing = false,
-                                snackbarMessage = "تعذر إنشاء الحساب: ${res.message}",
+                                authLoading = false,
+                                authError = friendly,
+                                snackbarMessage = friendly,
                             )
                         }
                     }
-                    SupabaseResult.NotConfigured -> _uiState.update { it.copy(supabaseSyncing = false) }
+                    SupabaseResult.NotConfigured -> _uiState.update { it.copy(supabaseSyncing = false, authLoading = false) }
                 }
             } else {
                 when (val res = supabase.signIn(cleanEmail, password)) {
                     is SupabaseResult.Success -> {
                         val sess = res.data
-                        val resolvedRole = try { UserRole.valueOf(sess.role) } catch (_: Exception) { _uiState.value.userRole }
+                        val resolvedRole = UserRole.fromBackend(sess.role) ?: _uiState.value.userRole
                         _uiState.update {
                             it.copy(
                                 isLoggedIn = true,
                                 supabaseSyncing = false,
+                                authLoading = false,
+                                authError = null,
                                 authUserId = sess.userId,
                                 userRole = resolvedRole,
                                 userName = sess.fullName.ifBlank { cleanName },
                                 userEmail = sess.email,
                                 supabaseStatusText = "متصل بـ Supabase",
-                                currentScreen = FellahScreen.HOME,
+                                currentScreen = homeScreenForRole(resolvedRole),
                                 backStack = emptyList(),
-                                snackbarMessage = "تم تسجيل الدخول ومزامنة حسابك 🌿",
+                                snackbarMessage = "تم تسجيل الدخول إلى منصة ${resolvedRole.labelAr} 🌿",
                             )
                         }
+                        persistCache()
                         syncFromSupabaseIfConfigured()
                     }
                     is SupabaseResult.Error -> {
+                        val friendly = translateAuthError(res.message)
                         _uiState.update {
                             it.copy(
                                 supabaseSyncing = false,
-                                snackbarMessage = "تعذر تسجيل الدخول: ${res.message}",
+                                authLoading = false,
+                                authError = friendly,
+                                snackbarMessage = friendly,
                             )
                         }
                     }
-                    SupabaseResult.NotConfigured -> _uiState.update { it.copy(supabaseSyncing = false) }
+                    SupabaseResult.NotConfigured -> _uiState.update { it.copy(supabaseSyncing = false, authLoading = false) }
                 }
             }
         }
@@ -615,19 +1018,24 @@ class FellahViewModel : ViewModel() {
     fun placeOrder(paymentLabel: String = "الدفع نقدًا عند الاستلام (COD)", addressOverride: String? = null) {
         var createdOrder: FellahOrder? = null
         var orderedItems: List<CartItem> = emptyList()
+        var resolvedSellerId: String? = null
+        var traderNameSnapshot = ""
         _uiState.update { state ->
             val selectedItems = state.cartItems.filter { it.selected }
             if (selectedItems.isEmpty()) {
                 return@update state.copy(snackbarMessage = "يرجى اختيار منتج واحد على الأقل")
             }
             orderedItems = selectedItems
+            val primaryProduct = selectedItems.first().product
+            resolvedSellerId = primaryProduct.sellerId
+            traderNameSnapshot = state.userName
             val orderId = "#FM-2026${(1200..9999).random()}"
             val newOrder = FellahOrder(
                 id = orderId,
                 dateLabel = "اليوم • الآن",
                 status = OrderStatus.PROCESSING,
                 etaLabel = state.selectedDelivery.subtitleAr,
-                sellerAr = "تعاونية سوس الفلاحية",
+                sellerAr = primaryProduct.sellerNameAr.ifBlank { "تعاونية سوس الفلاحية" },
                 itemsSummaryAr = selectedItems.joinToString("، ") { it.product.nameAr },
                 itemsCountLabel = "${selectedItems.size} منتجات طازجة",
                 totalMad = state.cartTotal,
@@ -635,7 +1043,7 @@ class FellahViewModel : ViewModel() {
                 deliveryFeeMad = state.effectiveDeliveryFee,
                 discountMad = state.cartDiscount,
                 paymentLabel = paymentLabel,
-                items = selectedItems.map { OrderItemSummary(it.product.nameAr, "${it.quantity} ${it.product.unitAr}", it.product.imageRes) },
+                items = selectedItems.map { OrderItemSummary(it.product.nameAr, "${itemQtyLabel(it)}", it.product.imageRes) },
             )
             createdOrder = newOrder
             val addrNote = if (!addressOverride.isNullOrBlank()) " • التوصيل إلى: $addressOverride" else ""
@@ -653,7 +1061,12 @@ class FellahViewModel : ViewModel() {
         createdOrder?.let { order ->
             if (supabase.currentSession != null) {
                 viewModelScope.launch {
-                    supabase.insertOrder(order, addressOverride)
+                    supabase.insertOrder(
+                        order = order,
+                        address = addressOverride,
+                        sellerId = resolvedSellerId,
+                        traderName = traderNameSnapshot,
+                    )
                     if (orderedItems.isNotEmpty()) {
                         supabase.insertOrderItems(order.id, orderedItems)
                     }
@@ -661,6 +1074,8 @@ class FellahViewModel : ViewModel() {
             }
         }
     }
+
+    private fun itemQtyLabel(item: CartItem): String = "${item.quantity} ${item.product.unitAr}"
 
     fun openOrderTracking(order: FellahOrder) {
         _uiState.update {
@@ -726,6 +1141,177 @@ class FellahViewModel : ViewModel() {
         }
     }
 
+    fun saveCropDraft(draft: PendingCropDraft) {
+        _uiState.update { it.copy(cropDraft = draft) }
+        offlineCache?.saveCropDraft(draft)
+    }
+
+    fun clearCropDraft() {
+        _uiState.update { it.copy(cropDraft = PendingCropDraft()) }
+        offlineCache?.clearCropDraft()
+    }
+
+    fun publishNewCrop(draft: PendingCropDraft, context: android.content.Context?) {
+        val cleanName = draft.name.trim()
+        if (cleanName.length < 2 || draft.priceMad <= 0.0 || draft.quantityKg <= 0) {
+            showMessage("يرجى إدخال اسم المحصول وسعر وكمية صحيحة قبل النشر")
+            return
+        }
+        val stateSnap = _uiState.value
+        val productId = "p_${System.currentTimeMillis()}"
+        val localUris = buildList {
+            if (draft.imageUris.isNotEmpty()) addAll(draft.imageUris.distinct().take(5))
+            else if (!draft.imageUri.isNullOrBlank()) add(draft.imageUri)
+        }
+        val isSignedInAndOnline = supabase.currentSession != null && !stateSnap.isOffline
+
+        if (!isSignedInAndOnline) {
+            val localProduct = Product(
+                id = productId,
+                nameAr = cleanName,
+                subtitleAr = "${draft.qualityGrade} • ${draft.region}",
+                categoryId = draft.categoryId,
+                priceMad = draft.priceMad,
+                unitAr = draft.unitAr.ifBlank { "كغ" },
+                badgeText = "جديد",
+                badgeStyle = BadgeStyle.NEW,
+                imageRes = when (draft.categoryId) {
+                    "honey" -> com.example.R.drawable.img_prod_honey
+                    "crops" -> com.example.R.drawable.img_prod_grains
+                    "seeds" -> com.example.R.drawable.img_prod_seeds
+                    "equipment", "tools" -> com.example.R.drawable.img_prod_irrigation
+                    else -> com.example.R.drawable.img_prod_tomatoes
+                },
+                originAr = draft.region,
+                sellerNameAr = stateSnap.userName,
+                sellerId = stateSnap.authUserId ?: "local_farmer",
+                stockKg = draft.quantityKg,
+                certAr = if (draft.hasOnssa) "معيار السلامة الصحية ONSSA" else "بدون شهادة ONSSA",
+                descriptionAr = draft.descriptionAr.ifBlank {
+                    "محصول طازج أضيف مباشرة عبر بوابة الفلاح (${draft.qualityGrade})."
+                },
+                imageUri = localUris.firstOrNull(),
+                imageUris = localUris,
+                qualityGrade = draft.qualityGrade,
+                harvestDate = draft.harvestDate.ifBlank { null },
+                minOrderQty = draft.minOrderQty.coerceAtLeast(1),
+                wholesalePriceMad = draft.wholesalePriceMad?.takeIf { it > 0.0 },
+                deliveryOption = draft.deliveryOption,
+                onssaCertNumber = draft.onssaCertNumber.ifBlank { null },
+                onssaCertUrl = draft.onssaCertUri,
+            )
+            _uiState.update { state ->
+                state.copy(
+                    products = listOf(localProduct) + state.products,
+                    cropDraft = PendingCropDraft(),
+                    isPublishingCrop = false,
+                    activeSheet = ActiveSheet.None,
+                    currentScreen = FellahScreen.FARMER_CROPS,
+                    backStack = emptyList(),
+                    snackbarMessage = if (state.isOffline) {
+                        "تم حفظ «$cleanName» محلياً (وضع عدم الاتصال) — سجّل الدخول بالإنترنت لنشره للجميع"
+                    } else {
+                        "تمت إضافة «$cleanName» محلياً — سجّل الدخول بـ Supabase لنشره ورفع صوره للجميع"
+                    },
+                )
+            }
+            offlineCache?.clearCropDraft()
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isPublishingCrop = true) }
+            val uploadedUrls = mutableListOf<String>()
+            var uploadWarning: String? = null
+
+            if (context != null) {
+                localUris.forEachIndexed { idx, uriStr ->
+                    if (uriStr.startsWith("https://")) {
+                        uploadedUrls += uriStr
+                    } else {
+                        val compressed = com.example.util.readAndCompressImageBytes(context, uriStr)
+                        if (compressed != null) {
+                            when (val up = supabase.uploadMediaBytes("products", "${productId}_$idx.jpg", compressed.first, compressed.second)) {
+                                is SupabaseResult.Success -> uploadedUrls += up.data
+                                is SupabaseResult.Error -> uploadWarning = "تعذر رفع صورة إلى السحابة (${up.message}). تأكد من تشغيل supabase/extras.sql"
+                                SupabaseResult.NotConfigured -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+
+            var remoteOnssaUrl: String? = draft.onssaCertUri?.takeIf { it.startsWith("https://") }
+            if (context != null && draft.hasOnssa && !draft.onssaCertUri.isNullOrBlank() && remoteOnssaUrl == null) {
+                val compressedCert = com.example.util.readAndCompressImageBytes(context, draft.onssaCertUri)
+                if (compressedCert != null) {
+                    when (val up = supabase.uploadMediaBytes("certs", "${productId}_onssa.jpg", compressedCert.first, compressedCert.second)) {
+                        is SupabaseResult.Success -> remoteOnssaUrl = up.data
+                        is SupabaseResult.Error -> if (uploadWarning == null) uploadWarning = "تم حفظ المحصول لكن تعذر رفع صورة الشهادة"
+                        SupabaseResult.NotConfigured -> Unit
+                    }
+                }
+            }
+
+            val finalProduct = Product(
+                id = productId,
+                nameAr = cleanName,
+                subtitleAr = "${draft.qualityGrade} • ${draft.region}",
+                categoryId = draft.categoryId,
+                priceMad = draft.priceMad,
+                unitAr = draft.unitAr.ifBlank { "كغ" },
+                badgeText = "جديد",
+                badgeStyle = BadgeStyle.NEW,
+                imageRes = when (draft.categoryId) {
+                    "honey" -> com.example.R.drawable.img_prod_honey
+                    "crops" -> com.example.R.drawable.img_prod_grains
+                    "seeds" -> com.example.R.drawable.img_prod_seeds
+                    "equipment", "tools" -> com.example.R.drawable.img_prod_irrigation
+                    else -> com.example.R.drawable.img_prod_tomatoes
+                },
+                originAr = draft.region,
+                sellerNameAr = stateSnap.userName,
+                sellerId = supabase.currentSession?.userId,
+                stockKg = draft.quantityKg,
+                certAr = if (draft.hasOnssa) "معيار السلامة الصحية ONSSA" else "بدون شهادة ONSSA",
+                descriptionAr = draft.descriptionAr.ifBlank {
+                    "محصول طازج أضيف مباشرة عبر بوابة الفلاح (${draft.qualityGrade})."
+                },
+                imageUri = uploadedUrls.firstOrNull() ?: localUris.firstOrNull(),
+                imageUris = if (uploadedUrls.isNotEmpty()) uploadedUrls else localUris,
+                qualityGrade = draft.qualityGrade,
+                harvestDate = draft.harvestDate.ifBlank { null },
+                minOrderQty = draft.minOrderQty.coerceAtLeast(1),
+                wholesalePriceMad = draft.wholesalePriceMad?.takeIf { it > 0.0 },
+                deliveryOption = draft.deliveryOption,
+                onssaCertNumber = draft.onssaCertNumber.ifBlank { null },
+                onssaCertUrl = remoteOnssaUrl ?: draft.onssaCertUri,
+            )
+
+            val dbRes = supabase.insertProduct(finalProduct)
+            val feedback = when {
+                dbRes is SupabaseResult.Error -> "تعذر الحفظ في Supabase: ${dbRes.message}"
+                uploadWarning != null -> "تم نشر «$cleanName»! ($uploadWarning)"
+                uploadedUrls.isNotEmpty() -> "تم نشر «$cleanName» ورفع ${uploadedUrls.size} صور بنجاح في Supabase!"
+                else -> "تم نشر «$cleanName» بنجاح في Supabase!"
+            }
+            _uiState.update { state ->
+                state.copy(
+                    products = if (dbRes is SupabaseResult.Success) listOf(finalProduct) + state.products else state.products,
+                    cropDraft = if (dbRes is SupabaseResult.Success) PendingCropDraft() else state.cropDraft,
+                    isPublishingCrop = false,
+                    activeSheet = ActiveSheet.None,
+                    currentScreen = if (dbRes is SupabaseResult.Success) FellahScreen.FARMER_CROPS else state.currentScreen,
+                    backStack = if (dbRes is SupabaseResult.Success) emptyList() else state.backStack,
+                    snackbarMessage = feedback,
+                )
+            }
+            if (dbRes is SupabaseResult.Success) {
+                offlineCache?.clearCropDraft()
+            }
+        }
+    }
+
     fun publishNewCrop(
         name: String,
         categoryId: String,
@@ -735,40 +1321,19 @@ class FellahViewModel : ViewModel() {
         imageUri: String? = null,
         hasOnssa: Boolean = true,
     ) {
-        val cleanName = name.ifBlank { "محصول فلاحي طازج" }
-        val newProduct = Product(
-            id = "p_${System.currentTimeMillis()}",
-            nameAr = cleanName,
-            subtitleAr = "مباشرة من المزرعة • $region",
-            categoryId = categoryId,
-            priceMad = priceMad.coerceAtLeast(1.0),
-            unitAr = "كغ",
-            badgeText = "جديد",
-            badgeStyle = BadgeStyle.NEW,
-            imageRes = when (categoryId) {
-                "honey" -> com.example.R.drawable.img_prod_honey
-                "crops" -> com.example.R.drawable.img_prod_grains
-                "seeds" -> com.example.R.drawable.img_prod_seeds
-                "equipment" -> com.example.R.drawable.img_prod_irrigation
-                else -> com.example.R.drawable.img_prod_tomatoes
-            },
-            originAr = region,
-            stockKg = quantityKg.coerceAtLeast(1),
-            certAr = if (hasOnssa) "معيار السلامة الصحية ONSSA" else "بدون شهادة ONSSA",
-            descriptionAr = "محصول طازج أضيف مباشرة عبر بوابة الفلاح في منصة فلاح ماركت.",
-            imageUri = imageUri,
+        publishNewCrop(
+            draft = PendingCropDraft(
+                name = name,
+                categoryId = categoryId,
+                priceMad = priceMad,
+                quantityKg = quantityKg,
+                region = region,
+                hasOnssa = hasOnssa,
+                imageUri = imageUri,
+                imageUris = listOfNotNull(imageUri),
+            ),
+            context = null,
         )
-        _uiState.update { state ->
-            state.copy(
-                products = listOf(newProduct) + state.products,
-                currentScreen = FellahScreen.FARMER_DASHBOARD,
-                backStack = listOf(FellahScreen.PROFILE),
-                snackbarMessage = "تم نشر محصول «$cleanName» بنجاح في السوق!",
-            )
-        }
-        if (supabase.currentSession != null) {
-            viewModelScope.launch { supabase.insertProduct(newProduct) }
-        }
     }
 
     fun requestWithdrawal(amountMad: Double) {
@@ -911,6 +1476,25 @@ class FellahViewModel : ViewModel() {
         }
         if (supabase.currentSession != null) {
             viewModelScope.launch { supabase.updateOrderRating(orderId, rating, comment.ifBlank { null }) }
+        }
+    }
+
+    fun confirmOrderDelivered(orderId: String) {
+        _uiState.update { state ->
+            state.copy(
+                orders = state.orders.map {
+                    if (it.id == orderId) it.copy(status = OrderStatus.COMPLETED) else it
+                },
+                trackedOrder = if (state.trackedOrder.id == orderId) {
+                    state.trackedOrder.copy(status = OrderStatus.COMPLETED)
+                } else {
+                    state.trackedOrder
+                },
+                snackbarMessage = "تم تأكيد استلام الشحنة $orderId بنجاح ✓",
+            )
+        }
+        if (supabase.currentSession != null) {
+            viewModelScope.launch { supabase.updateOrderCompleted(orderId) }
         }
     }
 
@@ -1122,6 +1706,108 @@ class FellahViewModel : ViewModel() {
         }
     }
 
+    fun toggleCropPaused(productId: String) {
+        var nextPaused = false
+        var cropName = ""
+        _uiState.update { state ->
+            state.copy(
+                products = state.products.map { p ->
+                    if (p.id == productId) {
+                        nextPaused = !p.isPaused
+                        cropName = p.nameAr
+                        p.copy(isPaused = nextPaused)
+                    } else p
+                },
+                snackbarMessage = if (nextPaused) "تم إيقاف عرض «$cropName» مؤقتاً" else "تم إعادة تفعيل «$cropName» في السوق",
+            )
+        }
+        if (supabase.currentSession != null) {
+            viewModelScope.launch { supabase.updateProductPaused(productId, nextPaused) }
+        }
+    }
+
+    fun acceptIncomingOrder(orderId: String) {
+        _uiState.update { state ->
+            state.copy(
+                incomingOrders = state.incomingOrders.map {
+                    if (it.id == orderId) it.copy(stage = FarmerOrderStage.PREPARING) else it
+                },
+                snackbarMessage = "تم قبول الطلب $orderId ونقله إلى «قيد التجهيز»",
+            )
+        }
+        if (supabase.currentSession != null) {
+            viewModelScope.launch { supabase.updateOrderFarmerStage(orderId, FarmerOrderStage.PREPARING) }
+        }
+    }
+
+    fun rejectIncomingOrder(orderId: String, reason: String) {
+        val cleanReason = reason.trim().ifBlank { "عدم توفر الكمية حالياً" }
+        _uiState.update { state ->
+            state.copy(
+                incomingOrders = state.incomingOrders.map {
+                    if (it.id == orderId) it.copy(stage = FarmerOrderStage.REJECTED, rejectReason = cleanReason) else it
+                },
+                snackbarMessage = "تم رفض الطلب $orderId ($cleanReason)",
+            )
+        }
+        if (supabase.currentSession != null) {
+            viewModelScope.launch { supabase.updateOrderFarmerStage(orderId, FarmerOrderStage.REJECTED, cleanReason) }
+        }
+    }
+
+    fun requestTransportForOrder(order: IncomingOrder, feeMad: Double) {
+        val safeFee = feeMad.coerceAtLeast(50.0)
+        val shp = ShipmentTask(
+            id = "shp_${System.currentTimeMillis()}",
+            orderId = order.id,
+            pickupRegion = _uiState.value.selectedRegion,
+            dropoffAddress = order.locationAr,
+            cargoSummary = order.itemsSummaryAr,
+            estimatedWeightKg = order.estimatedWeightKg,
+            feeMad = safeFee,
+            status = "OPEN",
+        )
+        _uiState.update { state ->
+            state.copy(
+                shipments = listOf(shp) + state.shipments,
+                incomingOrders = state.incomingOrders.map {
+                    if (it.id == order.id) {
+                        it.copy(
+                            stage = FarmerOrderStage.WAITING_TRANSPORT,
+                            shipmentNoteAr = "تم إرسال طلب شحن إلى أصحاب النقل • ${formatMad(safeFee)}",
+                        )
+                    } else it
+                },
+                snackbarMessage = "تم إرسال طلب نقل للطلب ${order.id} إلى أصحاب النقل",
+            )
+        }
+        if (supabase.currentSession != null) {
+            viewModelScope.launch {
+                supabase.insertShipment(shp)
+                supabase.updateOrderFarmerStage(order.id, FarmerOrderStage.WAITING_TRANSPORT)
+            }
+        }
+    }
+
+    fun setDarkMode(enabled: Boolean) {
+        _uiState.update { it.copy(darkModeEnabled = enabled) }
+        persistCache()
+    }
+
+    fun setInstantOrderNotifs(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                instantOrderNotifsEnabled = enabled,
+                snackbarMessage = if (enabled) "تم تفعيل إشعارات الطلبات الفورية" else "تم إيقاف إشعارات الطلبات الفورية",
+            )
+        }
+        if (supabase.currentSession != null) {
+            val prefs = _uiState.value.notificationPrefs.copy(orderUpdates = enabled)
+            _uiState.update { it.copy(notificationPrefs = prefs) }
+            viewModelScope.launch { supabase.upsertNotificationPrefs(prefs) }
+        }
+    }
+
     fun setSelectedWarehouse(warehouseName: String) {
         _uiState.update {
             it.copy(
@@ -1248,6 +1934,331 @@ class FellahViewModel : ViewModel() {
         if (supabase.currentSession != null) {
             val remoteUrl = localUri?.takeIf { it.startsWith("https://") }
             viewModelScope.launch { supabase.insertSupportMessage(msg, attachmentUrl = remoteUrl) }
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Transporter Platform Actions
+    // ------------------------------------------------------------------------
+
+    fun toggleTransporterAvailability() {
+        _uiState.update { state ->
+            val next = !state.transporterAvailable
+            state.copy(
+                transporterAvailable = next,
+                snackbarMessage = if (next) "أنت الآن متاح لاستقبال مهام النقل" else "تم تحويل حالتك إلى مشغول حالياً",
+            )
+        }
+    }
+
+    fun openTransporterTask(job: TransporterJob) {
+        _uiState.update { it.copy(selectedTransporterJobId = job.id) }
+        navigateTo(FellahScreen.TRANSPORTER_TASK_DETAILS)
+    }
+
+    fun openTransporterTripExecution(job: TransporterJob) {
+        _uiState.update {
+            it.copy(
+                selectedTransporterJobId = job.id,
+                activeTrackedTripId = job.id,
+            )
+        }
+        navigateTo(FellahScreen.TRANSPORTER_TRIP_EXECUTION)
+    }
+
+    fun openTransporterTripOnMap(job: TransporterJob) {
+        _uiState.update {
+            it.copy(
+                activeTrackedTripId = job.id,
+                selectedTransporterJobId = job.id,
+            )
+        }
+        switchTab(FellahScreen.TRANSPORTER_MAP)
+    }
+
+    fun acceptTransporterTask(jobId: String, openTripsAfter: Boolean = true) {
+        var acceptedSupabaseId: String? = null
+        var acceptedFee = 0.0
+        _uiState.update { state ->
+            val updated = state.transporterJobs.map { j ->
+                if (j.id == jobId) {
+                    acceptedSupabaseId = j.supabaseShipmentId
+                    acceptedFee = j.feeMad
+                    j.copy(
+                        status = TransporterTripStatus.BOOKED,
+                        executionStep = 0,
+                        pickupScheduleLabel = "محجوزة — التحميل ${j.pickupScheduleLabel}",
+                    )
+                } else j
+            }
+            state.copy(
+                transporterJobs = updated,
+                selectedTransporterJobId = jobId,
+                activeTrackedTripId = jobId,
+                transporterPendingBalanceMad = state.transporterPendingBalanceMad + acceptedFee,
+                snackbarMessage = "تم قبول المهمة $jobId وإشعار الفلاح والتاجر فوراً",
+            )
+        }
+        acceptedSupabaseId?.let { shpId ->
+            if (supabase.currentSession != null) {
+                viewModelScope.launch { supabase.acceptTransporterShipment(shpId) }
+            }
+        }
+        if (openTripsAfter) {
+            switchTab(FellahScreen.TRANSPORTER_TRIPS)
+        }
+    }
+
+    fun startBookedTrip(jobId: String) {
+        var shpId: String? = null
+        _uiState.update { state ->
+            val updated = state.transporterJobs.map { j ->
+                if (j.id == jobId) {
+                    shpId = j.supabaseShipmentId
+                    j.copy(
+                        status = TransporterTripStatus.LOADING,
+                        executionStep = 1,
+                    )
+                } else j
+            }
+            state.copy(
+                transporterJobs = updated,
+                selectedTransporterJobId = jobId,
+                activeTrackedTripId = jobId,
+                snackbarMessage = "بدأت تنفيذ الرحلة $jobId — تم تحديث المرحلة إلى «وصلت للضيعة»",
+            )
+        }
+        shpId?.let { id ->
+            if (supabase.currentSession != null) {
+                viewModelScope.launch { supabase.updateTransporterShipmentStage(id, "ASSIGNED") }
+            }
+        }
+        navigateTo(FellahScreen.TRANSPORTER_TRIP_EXECUTION)
+    }
+
+    fun advanceTripExecutionStep(jobId: String) {
+        val currentJob = _uiState.value.transporterJobs.firstOrNull { it.id == jobId } ?: return
+        val currentStep = currentJob.executionStep.coerceIn(0, 4)
+        if (currentStep >= 4) {
+            _uiState.update { it.copy(selectedTransporterJobId = jobId) }
+            navigateTo(FellahScreen.TRANSPORTER_POD)
+            return
+        }
+        val nextStep = currentStep + 1
+        val nextStatus = when (nextStep) {
+            1 -> TransporterTripStatus.LOADING
+            2 -> TransporterTripStatus.LOADING
+            3, 4 -> TransporterTripStatus.IN_TRANSIT
+            else -> TransporterTripStatus.COMPLETED
+        }
+        val progressFraction = when (nextStep) {
+            1 -> 0.05
+            2 -> 0.15
+            3 -> 0.65
+            else -> 0.95
+        }
+        val nextLat = currentJob.originLat + (currentJob.destLat - currentJob.originLat) * progressFraction
+        val nextLng = currentJob.originLng + (currentJob.destLng - currentJob.originLng) * progressFraction
+        val nextRemaining = ((1.0 - progressFraction) * currentJob.distanceKm).toInt().coerceAtLeast(5)
+        val stepLabel = TransporterExecutionStep.entries.first { it.stepNumber == nextStep }.titleAr
+
+        _uiState.update { state ->
+            state.copy(
+                transporterJobs = state.transporterJobs.map { j ->
+                    if (j.id == jobId) {
+                        j.copy(
+                            status = nextStatus,
+                            executionStep = nextStep,
+                            currentLat = nextLat,
+                            currentLng = nextLng,
+                            remainingKm = nextRemaining,
+                            speedKmh = if (nextStep == 3) 82 else if (nextStep == 4) 15 else 0,
+                        )
+                    } else j
+                },
+                snackbarMessage = "تم تحديث الحالة إلى «$stepLabel» وإشعار التاجر والفلاح",
+            )
+        }
+        val supabaseStatus = when (nextStep) {
+            1 -> "ASSIGNED"
+            2 -> "PICKED_UP"
+            3, 4 -> "IN_TRANSIT"
+            else -> "DELIVERED"
+        }
+        currentJob.supabaseShipmentId?.let { id ->
+            if (supabase.currentSession != null) {
+                viewModelScope.launch {
+                    supabase.updateTransporterShipmentStage(id, supabaseStatus, lat = nextLat, lng = nextLng)
+                }
+            }
+        }
+    }
+
+    fun submitTransporterPod(
+        jobId: String,
+        code: String,
+        recipientName: String,
+        notes: String,
+        loadingPhotoUri: String?,
+        deliveryPhotoUri: String?,
+    ) {
+        val cleanCode = code.trim()
+        if (cleanCode.length < 4) {
+            showMessage("أدخل رمز تأكيد التسليم المكوّن من 4 أرقام")
+            return
+        }
+        val job = _uiState.value.transporterJobs.firstOrNull { it.id == jobId } ?: return
+        _uiState.update { state ->
+            val updated = state.transporterJobs.map { j ->
+                if (j.id == jobId) {
+                    j.copy(
+                        status = TransporterTripStatus.COMPLETED,
+                        executionStep = 5,
+                        remainingKm = 0,
+                        currentLat = j.destLat,
+                        currentLng = j.destLng,
+                        speedKmh = 0,
+                        completedDateLabel = "اليوم • الآن",
+                        podCode = cleanCode,
+                        recipientName = recipientName.ifBlank { j.recipientName },
+                        podNotes = notes,
+                        loadingPhotoUri = loadingPhotoUri ?: j.loadingPhotoUri,
+                        deliveryPhotoUri = deliveryPhotoUri ?: j.deliveryPhotoUri,
+                    )
+                } else j
+            }
+            val creditTx = WalletTransaction(
+                id = "ttx_${System.currentTimeMillis()}",
+                titleAr = "رحلة ${job.id} (${job.originTitleAr} ← ${job.destinationTitleAr})",
+                dateAr = "مكتملة • اليوم",
+                amountMad = job.feeMad,
+                isCredit = true,
+                statusAr = "مكتملة",
+            )
+            state.copy(
+                transporterJobs = updated,
+                transporterWalletBalanceMad = state.transporterWalletBalanceMad + job.feeMad,
+                transporterPendingBalanceMad = (state.transporterPendingBalanceMad - job.feeMad).coerceAtLeast(0.0),
+                transporterWalletTransactions = listOf(creditTx) + state.transporterWalletTransactions,
+                snackbarMessage = "تم تأكيد التسليم (POD) وتحرير ${formatMad(job.feeMad)} إلى محفظتك",
+            )
+        }
+        job.supabaseShipmentId?.let { id ->
+            if (supabase.currentSession != null) {
+                viewModelScope.launch {
+                    supabase.updateTransporterShipmentStage(
+                        shipmentId = id,
+                        supabaseStatus = "DELIVERED",
+                        lat = job.destLat,
+                        lng = job.destLng,
+                        proofPhotoUrl = deliveryPhotoUri?.takeIf { it.startsWith("https://") },
+                    )
+                }
+            }
+        }
+        switchTab(FellahScreen.TRANSPORTER_WALLET)
+    }
+
+    fun requestTransporterWithdrawal(amountMad: Double): Boolean {
+        val current = _uiState.value.transporterWalletBalanceMad
+        if (amountMad < 100.0) {
+            showMessage("الحد الأدنى للسحب البنكي هو 100 درهم")
+            return false
+        }
+        if (amountMad > current) {
+            showMessage("المبلغ المطلوب يتجاوز الرصيد المتاح (${formatMad(current)})")
+            return false
+        }
+        _uiState.update { state ->
+            val tx = WalletTransaction(
+                id = "twd_${System.currentTimeMillis()}",
+                titleAr = "تحويل بنكي (التجاري وفابنك)",
+                dateAr = "قيد المعالجة • الآن",
+                amountMad = amountMad,
+                isCredit = false,
+                statusAr = "تم الصرف",
+            )
+            state.copy(
+                transporterWalletBalanceMad = (state.transporterWalletBalanceMad - amountMad).coerceAtLeast(0.0),
+                transporterWalletTransactions = listOf(tx) + state.transporterWalletTransactions,
+                snackbarMessage = "تم إرسال طلب سحب ${formatMad(amountMad)} إلى حسابك البنكي",
+            )
+        }
+        return true
+    }
+
+    fun saveVehicleProfile(
+        vehicleType: String,
+        maxCapacity: String,
+        plateNumber: String,
+        coveredRegions: List<String>,
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                vehicleProfile = state.vehicleProfile.copy(
+                    vehicleType = vehicleType.ifBlank { state.vehicleProfile.vehicleType },
+                    maxCapacity = maxCapacity.ifBlank { state.vehicleProfile.maxCapacity },
+                    plateNumber = plateNumber.ifBlank { state.vehicleProfile.plateNumber },
+                    coveredRegions = if (coveredRegions.isEmpty()) state.vehicleProfile.coveredRegions else coveredRegions,
+                ),
+                snackbarMessage = "تم حفظ تحديثات المركبة والمناطق بنجاح",
+            )
+        }
+        navigateBack()
+    }
+
+    fun submitTransporterIncident(
+        tripId: String,
+        categoryAr: String,
+        description: String,
+        photoUri: String? = null,
+    ) {
+        val cleanDesc = description.trim()
+        if (cleanDesc.isBlank()) {
+            showMessage("يرجى كتابة وصف مختصر للحالة الميدانية")
+            return
+        }
+        val report = FieldIncidentReport(
+            id = "inc_${System.currentTimeMillis()}",
+            tripId = tripId,
+            categoryAr = categoryAr,
+            description = cleanDesc,
+            photoUri = photoUri,
+            timeLabel = "الآن",
+        )
+        _uiState.update { state ->
+            state.copy(
+                incidentReports = listOf(report) + state.incidentReports,
+                snackbarMessage = "تم إرسال البلاغ الميداني ($categoryAr) إلى الدعم اللوجستي",
+            )
+        }
+    }
+
+    fun syncLiveGpsStepOnMap(jobId: String) {
+        val job = _uiState.value.transporterJobs.firstOrNull { it.id == jobId } ?: return
+        val nextLat = (job.currentLat + (job.destLat - job.currentLat) * 0.15)
+        val nextLng = (job.currentLng + (job.destLng - job.currentLng) * 0.15)
+        val nextRemaining = (job.remainingKm - 15).coerceAtLeast(10)
+        _uiState.update { state ->
+            state.copy(
+                transporterJobs = state.transporterJobs.map {
+                    if (it.id == jobId) {
+                        it.copy(
+                            currentLat = nextLat,
+                            currentLng = nextLng,
+                            remainingKm = nextRemaining,
+                        )
+                    } else it
+                },
+                snackbarMessage = "تم بث الإحداثيات الحية إلى الفلاح والتاجر عبر Supabase",
+            )
+        }
+        job.supabaseShipmentId?.let { id ->
+            if (supabase.currentSession != null) {
+                viewModelScope.launch {
+                    supabase.updateTransporterShipmentStage(id, "IN_TRANSIT", lat = nextLat, lng = nextLng)
+                }
+            }
         }
     }
 

@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,9 +13,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,9 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,30 +31,36 @@ import com.example.R
 import com.example.model.AccountCoreTab
 import com.example.model.AccountExtrasTab
 import com.example.model.FellahScreen
-import com.example.ui.i18n.LocalFellahStrings
-import com.example.ui.theme.*
 import com.example.util.rememberUriImageBitmap
 
 /**
- * Screen fellah_market_14: User Profile, Activity Stats & Portal Switcher.
+ * Trader Screen 5 (html__21): حسابي والإعدادات (Strictly Trader Account & Preferences).
+ * Zero Farmer or Admin portals.
  */
 @Composable
 fun ProfileScreen(
     userName: String,
     userEmail: String,
     userPhone: String,
+    selectedRegion: String = "الدار البيضاء - سطات",
+    selectedLanguage: String = "العربية",
+    darkModeEnabled: Boolean = false,
+    followedSellers: Set<String> = emptySet(),
     avatarUri: String? = null,
     onAvatarPicked: (String) -> Unit = {},
     onNavigate: (FellahScreen) -> Unit,
     onSignOut: () -> Unit,
     onOpenAccountCore: (AccountCoreTab) -> Unit = {},
     onOpenAccountExtras: (AccountExtrasTab) -> Unit = {},
+    onLanguageSelected: (String) -> Unit = {},
+    onDarkModeChange: (Boolean) -> Unit = {},
+    onUnfollowSeller: (String) -> Unit = {},
+    onVisitSeller: (String) -> Unit = {},
     supabaseConfigured: Boolean = false,
     supabaseSyncing: Boolean = false,
     supabaseStatusText: String = "",
     onSyncSupabase: () -> Unit = {},
 ) {
-    val s = LocalFellahStrings.current
     val cs = MaterialTheme.colorScheme
     val avatarBmp = rememberUriImageBitmap(avatarUri)
     val avatarPicker = rememberLauncherForActivityResult(
@@ -61,6 +68,95 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) onAvatarPicked(uri.toString())
     }
+
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showFollowedDialog by remember { mutableStateOf(false) }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text("اختر اللغة", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("العربية", "Français", "ⵜⴰⵎⴰⵣⵉⵖⵜ").forEach { lang ->
+                        val active = lang == selectedLanguage
+                        Surface(
+                            onClick = {
+                                onLanguageSelected(lang)
+                                showLanguageDialog = false
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) cs.primary.copy(alpha = 0.14f) else cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(lang, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                                if (active) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = cs.primary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) { Text("إغلاق") }
+            },
+        )
+    }
+
+    if (showFollowedDialog) {
+        AlertDialog(
+            onDismissRequest = { showFollowedDialog = false },
+            title = { Text("الفلاحون والتعاونيات المتابعة", fontWeight = FontWeight.Bold) },
+            text = {
+                if (followedSellers.isEmpty()) {
+                    Text("لم تتابع أي فلاح أو تعاونية بعد. يمكنك متابعة الموردين من صفحة تفاصيل المحصول.", style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        followedSellers.forEach { seller ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = cs.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = seller,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                showFollowedDialog = false
+                                                onVisitSeller(seller)
+                                            },
+                                    )
+                                    TextButton(
+                                        onClick = { onUnfollowSeller(seller) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text("إلغاء", color = cs.error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFollowedDialog = false }) { Text("حسناً") }
+            },
+        )
+    }
+
+    val displayName = userName.ifBlank { "شركة الأطلس للخضر" }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -68,334 +164,259 @@ fun ProfileScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Profile Hero Card
+        // Trader Identity Card (html__21)
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = FarmGreenPrimary,
-                shadowElevation = 4.dp,
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    avatarPicker.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                                .testTag("profile_avatar_picker"),
-                        ) {
-                            if (avatarBmp != null) {
-                                Image(
-                                    bitmap = avatarBmp,
-                                    contentDescription = userName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(66.dp)
-                                        .clip(CircleShape)
-                                        .border(2.5.dp, SurfaceLowest, CircleShape),
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_farmer_avatar),
-                                    contentDescription = userName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(66.dp)
-                                        .clip(CircleShape)
-                                        .border(2.5.dp, SurfaceLowest, CircleShape),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(HarvestGold),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = "تغيير الصورة الشخصية", tint = OnSurfaceCharcoal, modifier = Modifier.size(14.dp))
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(userName, style = MaterialTheme.typography.headlineMedium, color = SurfaceLowest)
-                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = FarmGreenFixed, modifier = Modifier.size(18.dp))
-                            }
-                            Text("فلاح معتمد • شريك بلدي", style = MaterialTheme.typography.labelSmall, color = SurfaceLowest.copy(alpha = 0.9f))
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Surface(shape = RoundedCornerShape(999.dp), color = HarvestGold) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = OnSurfaceCharcoal, modifier = Modifier.size(13.dp))
-                                    Text("مستخدم مميز", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Mail, contentDescription = null, tint = FarmGreenFixed, modifier = Modifier.size(14.dp))
-                            Text(userEmail, style = MaterialTheme.typography.labelSmall, color = SurfaceLowest.copy(alpha = 0.92f))
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.Call, contentDescription = null, tint = FarmGreenFixed, modifier = Modifier.size(14.dp))
-                        Text(userPhone, style = MaterialTheme.typography.labelSmall, color = SurfaceLowest.copy(alpha = 0.92f))
-                    }
-                }
-            }
-        }
-
-        // Supabase Cloud Sync Status
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (supabaseConfigured) PrimarySoft else WarningSoft,
-                border = BorderStroke(
-                    1.dp,
-                    if (supabaseConfigured) FarmGreenPrimary.copy(alpha = 0.25f) else OnWarningSoft.copy(alpha = 0.2f),
-                ),
+                color = cs.surfaceContainerLowest,
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(
-                        imageVector = if (supabaseConfigured) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
-                        contentDescription = null,
-                        tint = if (supabaseConfigured) FarmGreenPrimary else OnWarningSoft,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "مزامنة Supabase السحابية",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (supabaseConfigured) FarmGreenDeep else OnWarningSoft,
-                        )
-                        if (supabaseStatusText.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .clickable {
+                                avatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                            .testTag("trader_avatar_picker"),
+                    ) {
+                        if (avatarBmp != null) {
+                            Image(
+                                bitmap = avatarBmp,
+                                contentDescription = displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .border(2.dp, cs.primary, CircleShape),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary.copy(alpha = 0.14f))
+                                    .border(2.dp, cs.primary, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Storefront, contentDescription = displayName, tint = cs.primary, modifier = Modifier.size(30.dp))
+                            }
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(displayName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = cs.onSurface)
+                        Text("تاجر جملة وتوزيع • $selectedRegion", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        if (userEmail.isNotBlank() || userPhone.isNotBlank()) {
                             Text(
-                                text = supabaseStatusText,
+                                text = listOfNotNull(userPhone.takeIf { it.isNotBlank() }, userEmail.takeIf { it.isNotBlank() }).joinToString(" • "),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (supabaseConfigured) FarmGreenPrimary else OnWarningSoft.copy(alpha = 0.85f),
-                                maxLines = 1,
+                                color = cs.onSurfaceVariant,
                             )
                         }
                     }
-                    if (supabaseSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = FarmGreenPrimary,
-                        )
-                    } else {
-                        IconButton(
-                            onClick = onSyncSupabase,
-                            modifier = Modifier.testTag("profile_supabase_sync"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "مزامنة Supabase",
-                                tint = if (supabaseConfigured) FarmGreenPrimary else OnWarningSoft,
-                            )
-                        }
+
+                    IconButton(
+                        onClick = { onOpenAccountCore(AccountCoreTab.PROFILE) },
+                        modifier = Modifier.size(48.dp).testTag("trader_edit_profile_button"),
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "تعديل البيانات", tint = cs.primary)
                     }
                 }
             }
         }
 
-        // Activity Statistics
+        // Group 1: Shortcuts (html__21)
         item {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = SurfaceLowest,
-                border = BorderStroke(1.dp, CardBorderSage),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.QueryStats, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(18.dp))
-                            Text("إحصائيات النشاط", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                        }
-                        Text("موسم 2026", style = MaterialTheme.typography.labelSmall, color = FarmGreenPrimary)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        ProfileStatBadge(Icons.Rounded.ShoppingBag, "48", "طلب مكتمل", Modifier.weight(1f))
-                        ProfileStatBadge(Icons.Rounded.Star, "4.9", "التقييم العام", Modifier.weight(1f))
-                        ProfileStatBadge(Icons.Rounded.Nature, "12", "شجرة مزروعة", Modifier.weight(1f))
-                        ProfileStatBadge(Icons.Rounded.CalendarToday, "3", "سنوات معنا", Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        // All Portals & Dashboards (gives access to every single Fellah-Market v3 screen!)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("البوابات الذكية وإدارة الحساب", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PortalTile("لوحة الفلاح", "المحاصيل والمبيعات", Icons.Rounded.Agriculture, FarmGreenPrimary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.FARMER_DASHBOARD)
-                    }
-                    PortalTile("محفظة الفلاح", "24,850 د.م", Icons.Rounded.AccountBalanceWallet, EmeraldVerified, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.FARMER_WALLET)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PortalTile("الطقس الفلاحي", "الرباط • 24°", Icons.Rounded.WbSunny, HarvestGold, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.WEATHER)
-                    }
-                    PortalTile("تقارير المبيعات", "الإحصائيات والتصدير", Icons.Rounded.BarChart, LoamSecondary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.SALES_REPORTS)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PortalTile("تاجر الجملة B2B", "VIP جملة", Icons.Rounded.Storefront, FarmGreenDeep, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.WHOLESALER)
-                    }
-                    PortalTile("مناقصة وعقد", "RFQ & Escrow", Icons.Rounded.Gavel, HarvestTertiary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.TENDER_DETAILS)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PortalTile("الإدارة العامة", "سوبر أدمن", Icons.Rounded.AdminPanelSettings, FarmGreenPrimary, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.ADMIN_DASHBOARD)
-                    }
-                    PortalTile("النزاعات والوساطة", "الحوكمة والضمان", Icons.Rounded.Balance, CrimsonBadge, Modifier.weight(1f)) {
-                        onNavigate(FellahScreen.ADMIN_GOVERNANCE)
-                    }
-                }
-            }
-        }
-
-        // Standard Menu List
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = SurfaceLowest,
-                border = BorderStroke(1.dp, CardBorderSage),
+                shape = RoundedCornerShape(22.dp),
+                color = cs.surfaceContainerLowest,
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {
-                    ProfileMenuRow(Icons.Rounded.Inventory2, s.ordersTitle) { onNavigate(FellahScreen.ORDERS) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.LocationOn, s.accountAddresses) { onOpenAccountCore(AccountCoreTab.ADDRESSES) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.CreditCard, s.accountPayments) { onOpenAccountCore(AccountCoreTab.PAYMENTS) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.NotificationsActive, s.accountNotifications) { onOpenAccountCore(AccountCoreTab.NOTIFICATIONS) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.Person, s.accountProfile) { onOpenAccountCore(AccountCoreTab.PROFILE) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.Favorite, s.accountFavorites) { onOpenAccountExtras(AccountExtrasTab.FAVORITES) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.ConfirmationNumber, s.accountCoupons) { onOpenAccountExtras(AccountExtrasTab.COUPONS) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.Settings, s.accountSettings) { onOpenAccountExtras(AccountExtrasTab.SETTINGS) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.AddCircleOutline, "إضافة محصول جديد") { onNavigate(FellahScreen.ADD_CROP) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.VerifiedUser, "عقد الضمان الموثق (Escrow)") { onNavigate(FellahScreen.ESCROW_CONTRACT) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.SupportAgent, s.supportTitle) { onNavigate(FellahScreen.SUPPORT_CHAT) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(Icons.Rounded.Policy, s.accountLegal) { onOpenAccountExtras(AccountExtrasTab.LEGAL) }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-                    ProfileMenuRow(
-                        icon = Icons.Rounded.Logout,
-                        title = s.signOut,
-                        tint = CrimsonBadge,
-                        onClick = onSignOut,
-                        testTag = "profile_sign_out",
+                    TraderAccountRow(
+                        icon = Icons.Rounded.LocationOn,
+                        title = "العناوين والمخازن المحفوظة",
+                        onClick = { onOpenAccountCore(AccountCoreTab.ADDRESSES) },
+                        testTag = "trader_acc_addresses",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.FavoriteBorder,
+                        title = "المفضلة",
+                        onClick = { onOpenAccountExtras(AccountExtrasTab.FAVORITES) },
+                        testTag = "trader_acc_favorites",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.Groups,
+                        title = "الفلاحون المتابعون",
+                        trailingBadge = if (followedSellers.isNotEmpty()) "${followedSellers.size}" else null,
+                        onClick = { showFollowedDialog = true },
+                        testTag = "trader_acc_followed",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.CreditCard,
+                        title = "طرق الدفع",
+                        onClick = { onOpenAccountCore(AccountCoreTab.PAYMENTS) },
+                        testTag = "trader_acc_payments",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.LocalOffer,
+                        title = "الكوبونات",
+                        onClick = { onOpenAccountExtras(AccountExtrasTab.COUPONS) },
+                        testTag = "trader_acc_coupons",
                     )
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun ProfileStatBadge(icon: ImageVector, value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(18.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = OnSurfaceCharcoal)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = OutlineSage, maxLines = 1)
-    }
-}
-
-@Composable
-private fun PortalTile(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = modifier
-            .clickable { onClick() }
-            .testTag("portal_$title"),
-        shape = RoundedCornerShape(16.dp),
-        color = SurfaceLowest,
-        border = BorderStroke(1.dp, CardBorderSage),
-        shadowElevation = 2.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
+        // Group 2: Preferences, Dark Mode & Supabase Sync (html__21)
+        item {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = cs.surfaceContainerLowest,
+                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                Column {
+                    TraderAccountRow(
+                        icon = Icons.Rounded.Language,
+                        title = "اللغة",
+                        trailingText = selectedLanguage,
+                        onClick = { showLanguageDialog = true },
+                        testTag = "trader_acc_language",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .clickable { onDarkModeChange(!darkModeEnabled) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("trader_acc_dark_mode"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Text("الوضع الليلي", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Switch(
+                            checked = darkModeEnabled,
+                            onCheckedChange = onDarkModeChange,
+                        )
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.CloudSync,
+                        title = "المزامنة مع Supabase",
+                        trailingBadge = when {
+                            supabaseSyncing -> "جاري المزامنة..."
+                            supabaseConfigured -> "متصل"
+                            else -> "محلي"
+                        },
+                        trailingBadgeContainer = if (supabaseConfigured) cs.primary.copy(alpha = 0.14f) else cs.surfaceContainerHigh,
+                        trailingBadgeColor = if (supabaseConfigured) cs.primary else cs.onSurfaceVariant,
+                        onClick = onSyncSupabase,
+                        testTag = "trader_acc_supabase",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.SupportAgent,
+                        title = "الدعم والمساعدة",
+                        onClick = { onNavigate(FellahScreen.SUPPORT_CHAT) },
+                        testTag = "trader_acc_support",
+                    )
+                }
             }
-            Column {
-                Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = OnSurfaceCharcoal, maxLines = 1)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = OutlineSage, maxLines = 1)
+        }
+
+        // Sign Out CTA
+        item {
+            Button(
+                onClick = onSignOut,
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = cs.errorContainer,
+                    contentColor = cs.onErrorContainer,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("trader_logout_button"),
+            ) {
+                Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("تسجيل الخروج", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
             }
         }
     }
 }
 
 @Composable
-private fun ProfileMenuRow(
+private fun TraderAccountRow(
     icon: ImageVector,
     title: String,
-    tint: Color = OnSurfaceCharcoal,
-    testTag: String? = null,
+    trailingText: String? = null,
+    trailingBadge: String? = null,
+    trailingBadgeContainer: Color? = null,
+    trailingBadgeColor: Color? = null,
     onClick: () -> Unit,
+    testTag: String,
 ) {
+    val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 54.dp)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .let { if (testTag != null) it.testTag(testTag) else it },
+            .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null, tint = if (tint == OnSurfaceCharcoal) FarmGreenPrimary else tint, modifier = Modifier.size(22.dp))
-            Text(title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = tint)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = cs.onSurface,
+            )
         }
-        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = OutlineSage)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!trailingText.isNullOrBlank()) {
+                Text(trailingText, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurfaceVariant)
+            }
+            if (!trailingBadge.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = trailingBadgeContainer ?: cs.primary.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = trailingBadge,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = trailingBadgeColor ?: cs.primary,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
     }
 }

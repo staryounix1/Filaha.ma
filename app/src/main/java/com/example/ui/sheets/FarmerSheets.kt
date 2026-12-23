@@ -444,6 +444,7 @@ fun WalletWithdrawSheet(
 fun AddCropModalsSheet(
     draft: PendingCropDraft,
     initialTab: AddCropTab,
+    isPublishing: Boolean = false,
     onDismiss: () -> Unit,
     onConfirmPublish: (PendingCropDraft) -> Unit,
     onConfirmDeleteDraft: () -> Unit,
@@ -454,18 +455,19 @@ fun AddCropModalsSheet(
         "honey" -> R.drawable.img_prod_honey
         "crops" -> R.drawable.img_prod_grains
         "seeds" -> R.drawable.img_prod_seeds
-        "equipment" -> R.drawable.img_prod_irrigation
+        "equipment", "tools" -> R.drawable.img_prod_irrigation
         else -> R.drawable.img_prod_tomatoes
     }
+    val photoCount = if (draft.imageUris.isNotEmpty()) draft.imageUris.size else if (!draft.imageUri.isNullOrBlank()) 1 else 0
 
     FellahSheetContainer(
-        onDismiss = onDismiss,
+        onDismiss = { if (!isPublishing) onDismiss() },
         topPills = {
             FellahSheetTabPills(
                 items = AddCropTab.entries,
                 selected = activeTab,
                 labelProvider = { it.labelAr },
-                onSelect = { activeTab = it },
+                onSelect = { if (!isPublishing) activeTab = it },
             )
         },
     ) {
@@ -475,7 +477,7 @@ fun AddCropModalsSheet(
                     icon = Icons.Rounded.Visibility,
                     title = "معاينة المحصول",
                     subtitle = "هكذا سيظهر إعلانك للمشترين في السوق",
-                    onClose = onDismiss,
+                    onClose = { if (!isPublishing) onDismiss() },
                 )
 
                 Surface(
@@ -490,7 +492,7 @@ fun AddCropModalsSheet(
                                 .fillMaxWidth()
                                 .height(160.dp),
                         ) {
-                            val draftBmp = rememberUriImageBitmap(draft.imageUri)
+                            val draftBmp = rememberUriImageBitmap(draft.imageUri ?: draft.imageUris.firstOrNull())
                             if (draftBmp != null) {
                                 Image(
                                     bitmap = draftBmp,
@@ -514,20 +516,38 @@ fun AddCropModalsSheet(
                                     .align(Alignment.TopStart),
                             ) {
                                 Text(
-                                    text = "جني اليوم",
+                                    text = draft.harvestDate.ifBlank { "جديد" },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = SurfaceLowest,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 )
                             }
+                            if (photoCount > 0) {
+                                Surface(
+                                    color = SurfaceLowest.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.padding(12.dp).align(Alignment.BottomEnd),
+                                ) {
+                                    Text(
+                                        text = "$photoCount صور مرفقة",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = PrimaryHarvest,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(draft.name.ifBlank { "محصول فلاحي طازج" }, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
+                            Text(draft.name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("${formatMad(draft.priceMad)} / كغ", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = PrimaryHarvest)
-                                Text("المتوفر: ${draft.quantityKg} كغ", style = MaterialTheme.typography.bodySmall, color = TextSecondarySheet)
+                                Text("${formatMad(draft.priceMad)} / ${draft.unitAr}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = PrimaryHarvest)
+                                Text("المتوفر: ${draft.quantityKg} ${draft.unitAr}", style = MaterialTheme.typography.bodySmall, color = TextSecondarySheet)
                             }
-                            Text("المنطقة: ${draft.region}", style = MaterialTheme.typography.bodySmall, color = TextSecondarySheet)
+                            if (draft.wholesalePriceMad != null && draft.wholesalePriceMad > 0) {
+                                Text("سعر الجملة: ${formatMad(draft.wholesalePriceMad)} / ${draft.unitAr}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = PrimaryHarvest)
+                            }
+                            Text("${draft.qualityGrade} • أقل طلب: ${draft.minOrderQty} ${draft.unitAr}", style = MaterialTheme.typography.bodySmall, color = TextSecondarySheet)
+                            Text("المنطقة: ${draft.region} • ${draft.deliveryOption}", style = MaterialTheme.typography.bodySmall, color = TextSecondarySheet)
                         }
                     }
                 }
@@ -535,7 +555,7 @@ fun AddCropModalsSheet(
                 FellahSheetFooterPair(
                     secondaryText = "تعديل",
                     onSecondary = onDismiss,
-                    primaryText = "نشر المحصول",
+                    primaryText = "متابعة للنشر",
                     onPrimary = { activeTab = AddCropTab.PUBLISH },
                     primaryIcon = Icons.Rounded.Publish,
                 )
@@ -545,25 +565,50 @@ fun AddCropModalsSheet(
                 FellahSheetHeader(
                     icon = Icons.Rounded.TaskAlt,
                     title = "تأكيد النشر",
-                    subtitle = "هل أنت جاهز لإتاحة المحصول للمشترين الآن؟",
-                    onClose = onDismiss,
+                    subtitle = if (isPublishing) "جاري رفع الصور وحفظ المحصول في Supabase..." else "هل أنت جاهز لإتاحة المحصول للمشترين الآن؟",
+                    onClose = { if (!isPublishing) onDismiss() },
                 )
 
                 FellahSheetCard(backgroundColor = PrimarySoft, borderColor = PrimaryHarvest.copy(alpha = 0.2f)) {
-                    FellahSheetInfoRow("اسم المحصول", draft.name.ifBlank { "محصول فلاحي طازج" })
-                    FellahSheetInfoRow("السعر", "${formatMad(draft.priceMad)} / كغ", valueColor = PrimaryHarvest)
-                    FellahSheetInfoRow("الكمية", "${draft.quantityKg} كغ")
-                    FellahSheetInfoRow("المنطقة", draft.region, valueBold = false)
-                    FellahSheetInfoRow("شهادة ONSSA", if (draft.hasOnssa) "معتمد ✓" else "غير مرفقة", valueColor = if (draft.hasOnssa) PrimaryHarvest else TextSecondarySheet)
+                    FellahSheetInfoRow("اسم المحصول", draft.name)
+                    FellahSheetInfoRow("السعر", "${formatMad(draft.priceMad)} / ${draft.unitAr}", valueColor = PrimaryHarvest)
+                    if (draft.wholesalePriceMad != null && draft.wholesalePriceMad > 0) {
+                        FellahSheetInfoRow("سعر الجملة", "${formatMad(draft.wholesalePriceMad)} / ${draft.unitAr}")
+                    }
+                    FellahSheetInfoRow("الكمية / أقل طلب", "${draft.quantityKg} ${draft.unitAr} (أقل طلب: ${draft.minOrderQty})")
+                    FellahSheetInfoRow("الجودة والجني", "${draft.qualityGrade} • ${draft.harvestDate}", valueBold = false)
+                    FellahSheetInfoRow("المنطقة والتوصيل", "${draft.region} • ${draft.deliveryOption}", valueBold = false)
+                    FellahSheetInfoRow(
+                        "الصور المرفقة",
+                        if (photoCount > 0) "$photoCount صورة (ستُرفع سحابياً)" else "بدون صورة (صورة افتراضية)",
+                    )
+                    val onssaText = when {
+                        !draft.hasOnssa -> "غير مرفقة"
+                        draft.onssaCertNumber.isNotBlank() -> "معتمد • ${draft.onssaCertNumber}"
+                        else -> "معتمد ✓"
+                    }
+                    FellahSheetInfoRow("شهادة ONSSA", onssaText, valueColor = if (draft.hasOnssa) PrimaryHarvest else TextSecondarySheet)
                 }
 
-                FellahSheetFooterPair(
-                    secondaryText = "تراجع",
-                    onSecondary = onDismiss,
-                    primaryText = "نعم، نشر الآن",
-                    onPrimary = { onConfirmPublish(draft) },
-                    primaryIcon = Icons.Rounded.Check,
-                )
+                if (isPublishing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = PrimaryHarvest)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("جاري الرفع إلى Supabase Storage...", style = MaterialTheme.typography.labelLarge, color = PrimaryHarvest)
+                    }
+                } else {
+                    FellahSheetFooterPair(
+                        secondaryText = "تراجع",
+                        onSecondary = onDismiss,
+                        primaryText = "نعم، نشر الآن",
+                        onPrimary = { onConfirmPublish(draft) },
+                        primaryIcon = Icons.Rounded.Check,
+                    )
+                }
             }
 
             AddCropTab.DELETE -> {
