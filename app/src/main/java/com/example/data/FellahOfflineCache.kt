@@ -48,6 +48,14 @@ data class CachedPrefsPayload(
     val followedSellers: Set<String> = emptySet(),
     val avatarUri: String? = null,
     val rememberMe: Boolean = true,
+    val productionModeOnly: Boolean = false,
+)
+
+data class QueuedOfflineAction(
+    val id: String,
+    val type: String, // ACCEPT_ORDER, REJECT_ORDER, SHIPMENT_STAGE, SUBMIT_POD, LIVE_GPS
+    val payloadJson: String,
+    val createdAtLabel: String = "محفوظ محلياً",
 )
 
 /**
@@ -72,6 +80,7 @@ class FellahOfflineCache(context: Context) {
             put("followedSellers", JSONArray(payload.followedSellers.toList()))
             put("avatarUri", payload.avatarUri ?: JSONObject.NULL)
             put("rememberMe", payload.rememberMe)
+            put("productionModeOnly", payload.productionModeOnly)
         }
         prefs.edit().putString("prefs_json", obj.toString()).apply()
     }
@@ -106,6 +115,7 @@ class FellahOfflineCache(context: Context) {
                 followedSellers = follows,
                 avatarUri = if (obj.isNull("avatarUri")) null else obj.optString("avatarUri"),
                 rememberMe = obj.optBoolean("rememberMe", true),
+                productionModeOnly = obj.optBoolean("productionModeOnly", false),
             )
         } catch (_: Exception) {
             null
@@ -263,6 +273,63 @@ class FellahOfflineCache(context: Context) {
 
     fun clearCropDraft() {
         prefs.edit().remove("crop_draft_json").apply()
+    }
+
+    fun loadOutbox(): List<QueuedOfflineAction> {
+        val raw = prefs.getString("offline_outbox_json", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id")
+                    val type = o.optString("type")
+                    val payload = o.optString("payloadJson")
+                    if (id.isNotBlank() && type.isNotBlank()) {
+                        add(
+                            QueuedOfflineAction(
+                                id = id,
+                                type = type,
+                                payloadJson = payload,
+                                createdAtLabel = o.optString("createdAtLabel", "محفوظ محلياً"),
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveOutbox(actions: List<QueuedOfflineAction>) {
+        val arr = JSONArray()
+        actions.forEach { action ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", action.id)
+                    put("type", action.type)
+                    put("payloadJson", action.payloadJson)
+                    put("createdAtLabel", action.createdAtLabel)
+                }
+            )
+        }
+        prefs.edit().putString("offline_outbox_json", arr.toString()).apply()
+    }
+
+    fun enqueueOutbox(action: QueuedOfflineAction, dedupKeyPrefix: String? = null): List<QueuedOfflineAction> {
+        val current = loadOutbox().let { list ->
+            if (dedupKeyPrefix != null) list.filterNot { it.id.startsWith(dedupKeyPrefix) } else list
+        }
+        val next = (current + action).takeLast(50)
+        saveOutbox(next)
+        return next
+    }
+
+    fun removeOutboxItem(actionId: String): List<QueuedOfflineAction> {
+        val next = loadOutbox().filterNot { it.id == actionId }
+        saveOutbox(next)
+        return next
     }
 }
 

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +34,7 @@ import com.example.R
 import com.example.model.AccountCoreTab
 import com.example.model.AccountExtrasTab
 import com.example.model.FellahScreen
+import com.example.util.FellahSystemNotifier
 import com.example.util.rememberUriImageBitmap
 
 /**
@@ -45,6 +49,11 @@ fun ProfileScreen(
     selectedRegion: String = "الدار البيضاء - سطات",
     selectedLanguage: String = "العربية",
     darkModeEnabled: Boolean = false,
+    instantNotifsEnabled: Boolean = true,
+    productionModeOnly: Boolean = false,
+    isAdminAccount: Boolean = false,
+    isRoleLocked: Boolean = false,
+    pendingApprovalsCount: Int = 0,
     followedSellers: Set<String> = emptySet(),
     avatarUri: String? = null,
     onAvatarPicked: (String) -> Unit = {},
@@ -54,6 +63,9 @@ fun ProfileScreen(
     onOpenAccountExtras: (AccountExtrasTab) -> Unit = {},
     onLanguageSelected: (String) -> Unit = {},
     onDarkModeChange: (Boolean) -> Unit = {},
+    onInstantNotifsChange: (Boolean) -> Unit = {},
+    onProductionModeChange: (Boolean) -> Unit = {},
+    onOpenAdminConsole: () -> Unit = {},
     onUnfollowSeller: (String) -> Unit = {},
     onVisitSeller: (String) -> Unit = {},
     supabaseConfigured: Boolean = false,
@@ -62,7 +74,13 @@ fun ProfileScreen(
     onSyncSupabase: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val avatarBmp = rememberUriImageBitmap(avatarUri)
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onInstantNotifsChange(granted)
+    }
     val avatarPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -222,6 +240,22 @@ fun ProfileScreen(
                                 color = cs.onSurfaceVariant,
                             )
                         }
+                        if (isRoleLocked) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = cs.secondaryContainer,
+                                modifier = Modifier.padding(top = 4.dp).testTag("trader_role_locked_badge"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(12.dp))
+                                    Text("دور التاجر مقفول (وضع الإنتاج)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.onSecondaryContainer)
+                                }
+                            }
+                        }
                     }
 
                     IconButton(
@@ -319,6 +353,51 @@ fun ProfileScreen(
                         )
                     }
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("trader_acc_notifs"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Text("إشعارات الطلبات الفورية", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Switch(
+                            checked = instantNotifsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !FellahSystemNotifier.hasNotificationPermission(context)) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onInstantNotifsChange(enabled)
+                                }
+                            },
+                        )
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("trader_production_mode_switch_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Text("وضع الإنتاج (بيانات حية فقط)", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Switch(
+                            checked = productionModeOnly,
+                            onCheckedChange = onProductionModeChange,
+                            modifier = Modifier.testTag("trader_production_mode_switch"),
+                        )
+                    }
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
                     TraderAccountRow(
                         icon = Icons.Rounded.CloudSync,
                         title = "المزامنة مع Supabase",
@@ -334,11 +413,77 @@ fun ProfileScreen(
                     )
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
                     TraderAccountRow(
+                        icon = Icons.Rounded.Insights,
+                        title = "أسعار أسواق الجملة اليومية",
+                        onClick = { onNavigate(FellahScreen.WHOLESALE_PRICES) },
+                        testTag = "trader_acc_wholesale_prices",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.AcUnit,
+                        title = "محطات التبريد والتلفيف (Frigo)",
+                        onClick = { onNavigate(FellahScreen.COLD_STORAGE) },
+                        testTag = "trader_acc_cold_storage",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.Gavel,
+                        title = "إدارة النزاعات وحماية الضمان",
+                        onClick = { onNavigate(FellahScreen.DISPUTES) },
+                        testTag = "trader_acc_disputes",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.PrivacyTip,
+                        title = "الخصوصية والقانون 09-08 (CNDP)",
+                        onClick = { onNavigate(FellahScreen.LEGAL_CNDP) },
+                        testTag = "trader_acc_legal_cndp",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.Timer,
+                        title = "المزاد اليومي السريع (6 ساعات)",
+                        onClick = { onNavigate(FellahScreen.FLASH_AUCTIONS) },
+                        testTag = "trader_acc_flash_auctions",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.Handshake,
+                        title = "العقود الموسمية (قبل الحصاد)",
+                        onClick = { onNavigate(FellahScreen.PRE_HARVEST_CONTRACTS) },
+                        testTag = "trader_acc_contracts",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.QrCode2,
+                        title = "بطاقة التتبع QR وجودة ONSSA",
+                        onClick = { onNavigate(FellahScreen.QR_PASSPORT) },
+                        testTag = "trader_acc_qr_passport",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
+                        icon = Icons.Rounded.CardGiftcard,
+                        title = "سفير فلاح ماركت (الإحالة)",
+                        onClick = { onNavigate(FellahScreen.REFERRAL_LOYALTY) },
+                        testTag = "trader_acc_referral",
+                    )
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                    TraderAccountRow(
                         icon = Icons.Rounded.SupportAgent,
                         title = "الدعم والمساعدة",
                         onClick = { onNavigate(FellahScreen.SUPPORT_CHAT) },
                         testTag = "trader_acc_support",
                     )
+                    if (isAdminAccount || !productionModeOnly) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                        TraderAccountRow(
+                            icon = Icons.Rounded.AdminPanelSettings,
+                            title = if (isAdminAccount) "لوحة الإدارة والموافقات" else "معاينة لوحة الإدارة",
+                            trailingBadge = if (pendingApprovalsCount > 0) "$pendingApprovalsCount" else null,
+                            onClick = onOpenAdminConsole,
+                            testTag = "trader_open_admin_console_row",
+                        )
+                    }
                 }
             }
         }

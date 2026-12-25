@@ -1,10 +1,15 @@
 package com.example.ui.sheets
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,8 +39,9 @@ import java.util.Locale
 
 private enum class PaymentOption(val titleAr: String, val subtitleAr: String, val icon: ImageVector) {
     COD("الدفع عند الاستلام", "نقداً للموزع عند استلام الطلب", Icons.Rounded.Payments),
-    CARD("بطاقة بنكية", "•••• 4829 بطاقة محفوظة", Icons.Rounded.CreditCard),
-    BANK("تحويل بنكي", "RIB: 230 810 00451290001234 88", Icons.Rounded.AccountBalance),
+    CARD("بطاقة بنكية (CMI)", "•••• 4829 بطاقة محفوظة / بوابة CMI", Icons.Rounded.CreditCard),
+    BANK("تحويل بنكي (RIB)", "RIB: 230 810 00451290001234 88", Icons.Rounded.AccountBalance),
+    AGENCY("كاش بلوس / وفاكاش", "أدخل رمز التحويل (Code de transfert)", Icons.Rounded.Store),
 }
 
 /**
@@ -51,15 +57,25 @@ fun CheckoutPaymentSheet(
     defaultAddress: String,
     onDismiss: () -> Unit,
     onConfirmOrder: (paymentLabel: String, address: String) -> Unit,
+    onConfirmOrderDetailed: ((paymentLabel: String, address: String, term: PaymentTermOption, receiptUri: String?, refCode: String?) -> Unit)? = null,
     onCopied: (String) -> Unit,
 ) {
     val context = LocalContext.current
     var selectedPayment by remember { mutableStateOf(PaymentOption.COD) }
+    var selectedTerm by remember { mutableStateOf(PaymentTermOption.CASH_COD) }
+    var transferRefCode by remember { mutableStateOf("") }
+    var receiptUri by remember { mutableStateOf<String?>(null) }
     var deliveryAddress by remember { mutableStateOf(defaultAddress) }
     val selectedItems = cartItems.filter { it.selected }
     val primaryCard = savedCards.firstOrNull { it.isPrimary } ?: savedCards.firstOrNull()
     val displayTotal = totalMad
     val displayFee = deliveryFeeMad
+
+    val receiptPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) receiptUri = uri.toString()
+    }
 
     FellahSheetContainer(onDismiss = onDismiss) {
         FellahSheetHeader(
@@ -197,11 +213,63 @@ fun CheckoutPaymentSheet(
                                     }
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { receiptPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("checkout_upload_receipt_button"),
+                            ) {
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (receiptUri == null) "إرفاق وصل التحويل البنكي" else "تم إرفاق الوصل ✓")
+                            }
+                        }
+                        if (option == PaymentOption.AGENCY && isSelected) {
+                            OutlinedTextField(
+                                value = transferRefCode,
+                                onValueChange = { transferRefCode = it },
+                                label = { Text("رمز التحويل (Code de transfert)") },
+                                placeholder = { Text("مثال: CP-847291") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = fellahSheetFieldColors(),
+                                modifier = Modifier.fillMaxWidth().testTag("checkout_transfer_ref_input"),
+                            )
+                        }
+                        if (option == PaymentOption.CARD && isSelected) {
+                            Text(
+                                text = "ملاحظة: المعالجة البنكية المباشرة عبر CMI تتطلب تفعيل مفاتيح التاجر في السيرفر؛ حالياً يُسجل الطلب بانتظار تأكيد الدفع.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnWarningSoft,
+                            )
                         }
                     }
                 }
             }
         }
+
+        // B2B Deferred Invoice Payment Terms (Strictly no interest / no loans)
+        Text(
+            text = "شروط الفوترة المهنية B2B (بدون فوائد)",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = TextPrimarySheet,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PaymentTermOption.entries.forEach { term ->
+                FilterChip(
+                    selected = selectedTerm == term,
+                    onClick = { selectedTerm = term },
+                    label = { Text(term.labelAr) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("checkout_term_${term.name.lowercase()}"),
+                )
+            }
+        }
+        Text(
+            text = selectedTerm.subtitleAr,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondarySheet,
+        )
 
         OutlinedTextField(
             value = deliveryAddress,
@@ -217,7 +285,18 @@ fun CheckoutPaymentSheet(
 
         FellahSheetPrimaryButton(
             text = "تأكيد الطلب • ${String.format(Locale.US, "%.2f درهم", displayTotal)}",
-            onClick = { onConfirmOrder(selectedPayment.titleAr, deliveryAddress) },
+            onClick = {
+                val combinedLabel = if (selectedTerm == PaymentTermOption.CASH_COD) {
+                    selectedPayment.titleAr
+                } else {
+                    "${selectedPayment.titleAr} • ${selectedTerm.labelAr}"
+                }
+                if (onConfirmOrderDetailed != null) {
+                    onConfirmOrderDetailed(combinedLabel, deliveryAddress, selectedTerm, receiptUri, transferRefCode.ifBlank { null })
+                } else {
+                    onConfirmOrder(combinedLabel, deliveryAddress)
+                }
+            },
             icon = Icons.Rounded.CheckCircle,
             enabled = selectedItems.isNotEmpty(),
             testTag = "checkout_confirm_button",

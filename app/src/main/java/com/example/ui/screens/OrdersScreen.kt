@@ -201,9 +201,29 @@ private fun TraderOrderCard(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(order.itemsSummaryAr, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(order.itemsCountLabel, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                         Text(formatMad(order.totalMad), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), color = cs.primary)
+                    }
+                    if (!order.deliveryPin.isNullOrBlank() && order.status in setOf(OrderStatus.PROCESSING, OrderStatus.DELIVERING)) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = cs.primary.copy(alpha = 0.12f),
+                            modifier = Modifier.padding(top = 4.dp).testTag("order_pin_badge_${order.id}"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = null, tint = cs.primary, modifier = Modifier.size(13.dp))
+                                Text(
+                                    text = "رمز التسليم للسائق: ${order.deliveryPin}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.primary,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -56,12 +56,18 @@ fun WelcomeScreen(
     onRememberMeChange: (Boolean) -> Unit = {},
     onClearAuthError: () -> Unit = {},
     onSignIn: (name: String, email: String, password: String, isRegister: Boolean) -> Unit,
+    onSendPhoneOtp: (phone: String) -> Unit = {},
+    onVerifyPhoneOtp: (phone: String, code: String, name: String) -> Unit = { _, _, _ -> },
+    otpCodeSent: Boolean = false,
     onForgotPassword: () -> Unit = {},
     onOAuthUnavailable: (String) -> Unit = {},
 ) {
     var isLoginTab by remember { mutableStateOf(true) }
+    var usePhoneOtp by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var emailOrPhone by remember(initialEmail) { mutableStateOf(initialEmail) }
+    var phoneInput by remember { mutableStateOf("+2126") }
+    var otpInput by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var rememberMe by remember(initialRememberMe) { mutableStateOf(initialRememberMe) }
@@ -288,7 +294,36 @@ fun WelcomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Email vs Phone OTP method selector (manual OTP, zero SMS permission)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = !usePhoneOtp,
+                        onClick = {
+                            usePhoneOtp = false
+                            onClearAuthError()
+                        },
+                        label = { Text("البريد الإلكتروني", maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("welcome_method_email"),
+                    )
+                    FilterChip(
+                        selected = usePhoneOtp,
+                        onClick = {
+                            usePhoneOtp = true
+                            onClearAuthError()
+                        },
+                        label = { Text("هاتف OTP", maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("welcome_method_phone_otp"),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 if (!isLoginTab) {
                     OutlinedTextField(
@@ -314,67 +349,112 @@ fun WelcomeScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                OutlinedTextField(
-                    value = emailOrPhone,
-                    onValueChange = {
-                        emailOrPhone = it
-                        onClearAuthError()
-                    },
-                    label = { Text("البريد الإلكتروني") },
-                    placeholder = { Text("example@domain.com") },
-                    leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null, tint = FarmGreenPrimary) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("welcome_email_input"),
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        onClearAuthError()
-                    },
-                    label = { Text("كلمة المرور") },
-                    leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = FarmGreenPrimary) },
-                    trailingIcon = {
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = "إظهار كلمة المرور",
-                                tint = OutlineSage,
-                            )
-                        }
-                    },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("welcome_password_input"),
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = rememberMe,
-                            onCheckedChange = {
-                                rememberMe = it
-                                onRememberMeChange(it)
+                if (usePhoneOtp) {
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = {
+                            phoneInput = it.filter { ch -> ch.isDigit() || ch == '+' }
+                            onClearAuthError()
+                        },
+                        label = { Text("رقم الهاتف المغربي") },
+                        placeholder = { Text("+212612345678") },
+                        leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = FarmGreenPrimary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("welcome_phone_input"),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (otpCodeSent) {
+                        OutlinedTextField(
+                            value = otpInput,
+                            onValueChange = {
+                                otpInput = it.filter { ch -> ch.isDigit() }.take(6)
+                                onClearAuthError()
                             },
-                            colors = CheckboxDefaults.colors(checkedColor = FarmGreenPrimary),
+                            label = { Text("رمز التحقق (6 أرقام)") },
+                            placeholder = { Text("123456") },
+                            leadingIcon = { Icon(Icons.Rounded.Pin, contentDescription = null, tint = FarmGreenPrimary) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("welcome_otp_code_input"),
                         )
-                        Text("تذكر بياناتي", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariantOlive)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        TextButton(
+                            onClick = { onSendPhoneOtp(phoneInput) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("إعادة إرسال الرمز SMS", color = FarmGreenPrimary)
+                        }
+                    } else {
+                        Text(
+                            text = "ستتوصل برسالة SMS تحتوي رمز دخول مؤقت (إدخال يدوي آمن دون قراءة الرسائل).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OnSurfaceVariantOlive,
+                        )
                     }
-                    TextButton(onClick = onForgotPassword) {
-                        Icon(Icons.Rounded.LockReset, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("نسيت كلمة المرور؟", style = MaterialTheme.typography.labelSmall, color = FarmGreenPrimary)
+                } else {
+                    OutlinedTextField(
+                        value = emailOrPhone,
+                        onValueChange = {
+                            emailOrPhone = it
+                            onClearAuthError()
+                        },
+                        label = { Text("البريد الإلكتروني") },
+                        placeholder = { Text("example@domain.com") },
+                        leadingIcon = { Icon(Icons.Outlined.MailOutline, contentDescription = null, tint = FarmGreenPrimary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("welcome_email_input"),
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            onClearAuthError()
+                        },
+                        label = { Text("كلمة المرور") },
+                        leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null, tint = FarmGreenPrimary) },
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "إظهار كلمة المرور",
+                                    tint = OutlineSage,
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("welcome_password_input"),
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = rememberMe,
+                                onCheckedChange = {
+                                    rememberMe = it
+                                    onRememberMeChange(it)
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = FarmGreenPrimary),
+                            )
+                            Text("تذكر بياناتي", style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariantOlive)
+                        }
+                        TextButton(onClick = onForgotPassword) {
+                            Icon(Icons.Rounded.LockReset, contentDescription = null, tint = FarmGreenPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("نسيت كلمة المرور؟", style = MaterialTheme.typography.labelSmall, color = FarmGreenPrimary)
+                        }
                     }
                 }
 
@@ -407,7 +487,17 @@ fun WelcomeScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Button(
-                    onClick = { onSignIn(fullName, emailOrPhone, password, !isLoginTab) },
+                    onClick = {
+                        if (usePhoneOtp) {
+                            if (otpCodeSent) {
+                                onVerifyPhoneOtp(phoneInput, otpInput, fullName)
+                            } else {
+                                onSendPhoneOtp(phoneInput)
+                            }
+                        } else {
+                            onSignIn(fullName, emailOrPhone, password, !isLoginTab)
+                        }
+                    },
                     enabled = !authLoading,
                     shape = RoundedCornerShape(999.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = FarmGreenAction),
@@ -424,12 +514,17 @@ fun WelcomeScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isLoginTab) "جاري الدخول..." else "جاري إنشاء الحساب...",
+                            text = if (usePhoneOtp) "جاري التحقق..." else if (isLoginTab) "جاري الدخول..." else "جاري إنشاء الحساب...",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     } else {
                         Text(
-                            text = if (isLoginTab) "دخول إلى منصة ${selectedRole.labelAr}" else "إنشاء حساب جديد",
+                            text = when {
+                                usePhoneOtp && !otpCodeSent -> "إرسال رمز التحقق (OTP)"
+                                usePhoneOtp && otpCodeSent -> "تأكيد الرمز والدخول"
+                                isLoginTab -> "دخول إلى منصة ${selectedRole.labelAr}"
+                                else -> "إنشاء حساب جديد"
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Spacer(modifier = Modifier.width(8.dp))

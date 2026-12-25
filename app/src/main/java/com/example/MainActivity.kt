@@ -1,21 +1,33 @@
 package com.example
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.FellahOfflineCache
 import com.example.data.FellahSampleData
@@ -24,6 +36,7 @@ import com.example.model.*
 import com.example.state.FellahViewModel
 import com.example.ui.components.FarmerBottomNavBar
 import com.example.ui.components.FarmerTopBar
+import com.example.ui.components.MutualRatingDialog
 import com.example.ui.components.TraderBottomNavBar
 import com.example.ui.components.TraderTopBar
 import com.example.ui.components.TransporterBottomNavBar
@@ -32,24 +45,28 @@ import com.example.ui.i18n.LocalFellahStrings
 import com.example.ui.screens.*
 import com.example.ui.sheets.*
 import com.example.ui.theme.*
+import com.example.util.exportDeliveryWaybillPdf
 import com.example.util.exportSalesReportPdf
 import com.example.util.openExternalNavigationMap
 import com.example.util.openPhoneDialer
+import com.example.util.openWhatsAppChat
 
 class MainActivity : ComponentActivity() {
+    private val appViewModel: FellahViewModel by viewModels()
+    private var volumeUpHoldJob: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val viewModel: FellahViewModel = viewModel()
-            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            val state by appViewModel.uiState.collectAsStateWithLifecycle()
             val context = LocalContext.current
 
             LaunchedEffect(Unit) {
-                viewModel.attachOfflineCache(FellahOfflineCache(context))
-                viewModel.syncFromSupabaseIfConfigured()
+                appViewModel.attachOfflineCache(FellahOfflineCache(context))
+                appViewModel.syncFromSupabaseIfConfigured(context = context)
                 observeNetworkAvailability(context).collect { online ->
-                    viewModel.setOffline(!online)
+                    appViewModel.setOffline(!online)
                 }
             }
 
@@ -57,9 +74,46 @@ class MainActivity : ComponentActivity() {
                 darkTheme = state.darkModeEnabled,
                 language = state.selectedLanguage,
             ) {
-                FellahMarketApp(viewModel = viewModel)
+                FellahMarketApp(viewModel = appViewModel)
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP && event?.repeatCount == 0 && volumeUpHoldJob?.isActive != true) {
+            volumeUpHoldJob = lifecycleScope.launch {
+                delay(ADMIN_LOGIN_HOLD_MS)
+                window?.decorView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                appViewModel.openAdminLogin()
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            cancelVolumeUpHold()
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onPause() {
+        cancelVolumeUpHold()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        cancelVolumeUpHold()
+        super.onDestroy()
+    }
+
+    private fun cancelVolumeUpHold() {
+        volumeUpHoldJob?.cancel()
+        volumeUpHoldJob = null
+    }
+
+    companion object {
+        const val ADMIN_LOGIN_HOLD_MS = 5_000L
     }
 }
 
@@ -80,6 +134,31 @@ fun FellahMarketApp(
         }
     }
 
+    var ratingTarget by remember { mutableStateOf<Triple<String, String, UserRole>?>(null) }
+
+    ratingTarget?.let { (orderId, targetName, targetRole) ->
+        MutualRatingDialog(
+            orderId = orderId,
+            targetName = targetName,
+            targetRole = targetRole,
+            onDismiss = { ratingTarget = null },
+            onSubmit = { stars, comment ->
+                viewModel.submitMutualRating(orderId, targetName, targetRole, stars, comment)
+                ratingTarget = null
+            },
+        )
+    }
+
+    LaunchedEffect(state.isLoggedIn, state.isOffline, state.supabaseConfigured, state.authUserId) {
+        if (state.isLoggedIn && !state.isOffline && state.supabaseConfigured && state.authUserId != null) {
+            viewModel.startRealtimeIfAuthenticated()
+            while (true) {
+                delay(25_000L)
+                viewModel.syncFromSupabaseIfConfigured(showFeedback = false, context = context)
+            }
+        }
+    }
+
     when (val sheet = state.activeSheet) {
         ActiveSheet.None -> Unit
         ActiveSheet.Checkout -> CheckoutPaymentSheet(
@@ -91,6 +170,9 @@ fun FellahMarketApp(
             defaultAddress = state.savedAddresses.firstOrNull { it.isDefault }?.let { "${it.districtAr}، ${it.streetAr}، ${it.cityAr}" } ?: "حي الرياض، زنقة 14، رقم 8، مراكش",
             onDismiss = viewModel::closeSheet,
             onConfirmOrder = { payLabel, addr -> viewModel.placeOrder(payLabel, addr) },
+            onConfirmOrderDetailed = { payLabel, addr, term, receiptUri, refCode ->
+                viewModel.placeOrder(payLabel, addr, term, receiptUri, refCode)
+            },
             onCopied = viewModel::showMessage,
         )
         is ActiveSheet.Orders -> OrdersModalsSheet(
@@ -134,7 +216,7 @@ fun FellahMarketApp(
         )
         is ActiveSheet.FarmerCrop -> FarmerDashboardModalsSheet(
             product = sheet.product,
-            walletBalanceMad = state.walletBalanceMad,
+            walletBalanceMad = state.effectiveFarmerWalletBalanceMad,
             initialTab = sheet.tab,
             onDismiss = viewModel::closeSheet,
             onSavePriceStock = viewModel::updateCropPriceStock,
@@ -142,7 +224,7 @@ fun FellahMarketApp(
             onDeleteCrop = viewModel::deleteCrop,
         )
         is ActiveSheet.WalletWithdraw -> WalletWithdrawSheet(
-            availableBalanceMad = state.walletBalanceMad,
+            availableBalanceMad = state.effectiveFarmerWalletBalanceMad,
             initialTab = sheet.tab,
             onDismiss = viewModel::closeSheet,
             onConfirmWithdraw = viewModel::requestWithdrawal,
@@ -303,8 +385,97 @@ fun FellahMarketApp(
                     ) {
                         Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = OnWarningSoft, modifier = Modifier.size(18.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(s.offlineBannerTitle, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = OnWarningSoft)
+                            Text(
+                                text = if (state.pendingOutboxCount > 0) {
+                                    "${s.offlineBannerTitle} • ${state.pendingOutboxCount} بانتظار المزامنة"
+                                } else s.offlineBannerTitle,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = OnWarningSoft,
+                            )
                             Text(s.offlineBannerSubtitle, style = MaterialTheme.typography.labelSmall, color = OnWarningSoft.copy(alpha = 0.85f))
+                        }
+                    }
+                } else if (
+                    state.isLoggedIn && state.currentScreen !in setOf(
+                        FellahScreen.WELCOME,
+                        FellahScreen.FARMER_CHAT,
+                        FellahScreen.SUPPORT_CHAT,
+                        FellahScreen.WHOLESALE_PRICES,
+                        FellahScreen.COLD_STORAGE,
+                        FellahScreen.DISPUTES,
+                        FellahScreen.LEGAL_CNDP,
+                        FellahScreen.GROUP_INPUT_BUY,
+                        FellahScreen.PRE_HARVEST_CONTRACTS,
+                        FellahScreen.MACHINERY_RENTAL,
+                        FellahScreen.QR_PASSPORT,
+                        FellahScreen.FLASH_AUCTIONS,
+                        FellahScreen.REFERRAL_LOYALTY,
+                        FellahScreen.ANNUAL_STATEMENT,
+                        FellahScreen.ADMIN_LOGIN,
+                        FellahScreen.ADMIN_DASHBOARD,
+                        FellahScreen.ADMIN_GOVERNANCE,
+                    )
+                ) {
+                    val liveMode = state.isLiveCloudSession
+                    val hasPendingOutbox = state.pendingOutboxCount > 0
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                when {
+                                    hasPendingOutbox -> WarningSoft
+                                    liveMode -> PrimarySoft.copy(alpha = 0.72f)
+                                    else -> cs.surfaceContainerHigh
+                                }
+                            )
+                            .clickable(enabled = liveMode || hasPendingOutbox) {
+                                if (hasPendingOutbox) viewModel.flushOfflineOutbox()
+                                if (liveMode) viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag("data_mode_status_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    hasPendingOutbox -> Icons.Rounded.Sync
+                                    liveMode -> Icons.Rounded.CloudDone
+                                    else -> Icons.Rounded.Science
+                                },
+                                contentDescription = null,
+                                tint = when {
+                                    hasPendingOutbox -> OnWarningSoft
+                                    liveMode -> PrimaryHarvest
+                                    else -> cs.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = when {
+                                    hasPendingOutbox -> "بانتظار الرفع (${state.pendingOutboxCount}) — اضغط للمزامنة الآن"
+                                    liveMode -> "بيانات حية متزامنة • Supabase"
+                                    else -> "وضع المعاينة المحلي (بيانات تجريبية)"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = when {
+                                    hasPendingOutbox -> OnWarningSoft
+                                    liveMode -> PrimaryHarvest
+                                    else -> cs.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (liveMode || hasPendingOutbox) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "تحديث الآن",
+                                tint = if (hasPendingOutbox) OnWarningSoft else PrimaryHarvest,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
                 }
@@ -348,6 +519,9 @@ fun FellahMarketApp(
                     onRememberMeChange = viewModel::setRememberMe,
                     onClearAuthError = viewModel::clearAuthError,
                     onSignIn = viewModel::signIn,
+                    onSendPhoneOtp = viewModel::sendPhoneOtp,
+                    onVerifyPhoneOtp = viewModel::verifyPhoneOtp,
+                    otpCodeSent = state.otpCodeSent,
                     onForgotPassword = { viewModel.openSheet(ActiveSheet.AuthSupport(AuthSupportTab.RESET)) },
                     onOAuthUnavailable = { provider ->
                         viewModel.showMessage("تسجيل الدخول عبر $provider يتطلب تفعيل OAuth في لوحة Supabase أولاً")
@@ -363,9 +537,9 @@ fun FellahMarketApp(
                         farmerRegion = state.selectedRegion,
                         activeCropsCount = myCrops.count { !it.isPaused && it.stockKg > 0 },
                         newOrdersCount = state.newIncomingOrdersCount,
-                        walletBalanceMad = state.walletBalanceMad,
+                        walletBalanceMad = state.effectiveFarmerWalletBalanceMad,
                         liveWeather = state.liveWeather,
-                        latestNewOrder = state.incomingOrders.firstOrNull { it.stage == FarmerOrderStage.NEW },
+                        latestNewOrder = state.visibleIncomingOrders.firstOrNull { it.stage == FarmerOrderStage.NEW },
                         onAddCrop = { viewModel.navigateTo(FellahScreen.ADD_CROP) },
                         onOpenOrders = { viewModel.switchTab(FellahScreen.FARMER_ORDERS) },
                         onOpenWeather = { viewModel.navigateTo(FellahScreen.WEATHER) },
@@ -378,58 +552,139 @@ fun FellahMarketApp(
                     products = state.products,
                     currentUserId = state.authUserId,
                     onAddCrop = { viewModel.navigateTo(FellahScreen.ADD_CROP) },
+                    onDuplicateCrop = viewModel::duplicateCropToWizard,
                     onOpenCropModal = { prod, tab -> viewModel.openSheet(ActiveSheet.FarmerCrop(prod, tab)) },
                     onTogglePause = viewModel::toggleCropPaused,
                     onDeleteCrop = viewModel::deleteCrop,
                 )
 
                 FellahScreen.FARMER_ORDERS -> FarmerIncomingOrdersScreen(
-                    orders = state.incomingOrders,
+                    orders = state.visibleIncomingOrders,
+                    farmerRegion = state.selectedRegion,
                     onAcceptOrder = viewModel::acceptIncomingOrder,
                     onRejectOrder = viewModel::rejectIncomingOrder,
                     onRequestTransport = viewModel::requestTransportForOrder,
                     onTrackShipment = { order ->
                         viewModel.showMessage("الشحنة ${order.id} بانتظار قبول أحد أصحاب النقل (${order.locationAr})")
                     },
+                    onUpdateOrderWeight = viewModel::updateIncomingOrderWeight,
+                    onWhatsAppTrader = { order ->
+                        val ok = openWhatsAppChat(
+                            context = context,
+                            phoneNumber = "+212612345678",
+                            prefilledMessage = "السلام عليكم ${order.traderNameAr}، بخصوص طلبية ${order.id} (${order.itemsSummaryAr}) على فلاح ماركت.",
+                        )
+                        if (!ok) viewModel.showMessage("تعذر فتح واتساب على هذا الجهاز")
+                    },
+                    onExportOrderPdf = { order ->
+                        val file = exportDeliveryWaybillPdf(
+                            context = context,
+                            referenceId = order.id,
+                            titleAr = "وصل تجهيز طلبية",
+                            partyName = order.traderNameAr,
+                            originAr = state.selectedRegion,
+                            destAr = order.locationAr,
+                            cargoSummary = order.itemsSummaryAr,
+                            weightLabel = "${order.estimatedWeightKg} kg",
+                            amountMad = order.totalMad,
+                        )
+                        if (file == null) viewModel.showMessage("تعذر إنشاء ملف PDF")
+                    },
                 )
 
                 FellahScreen.FARMER_WALLET_TAB -> FarmerWalletTabScreen(
-                    balanceMad = state.walletBalanceMad,
+                    balanceMad = state.effectiveFarmerWalletBalanceMad,
                     pendingMad = state.pendingBalanceMad,
-                    transactions = state.walletTransactions,
+                    transactions = state.visibleWalletTransactions,
                     onWithdrawClick = { viewModel.openSheet(ActiveSheet.WalletWithdraw(WithdrawStateTab.FORM)) },
                 )
 
-                FellahScreen.FARMER_ACCOUNT -> FarmerAccountScreen(
-                    farmerName = state.userName,
-                    farmerRegion = state.selectedRegion,
-                    avatarUri = state.avatarUri,
-                    selectedLanguage = state.selectedLanguage,
-                    darkModeEnabled = state.darkModeEnabled,
-                    instantNotifsEnabled = state.instantOrderNotifsEnabled,
-                    supabaseConfigured = state.supabaseConfigured,
-                    supabaseSyncing = state.supabaseSyncing,
-                    supabaseStatusText = state.supabaseStatusText,
-                    onAvatarPicked = viewModel::setAvatarUri,
-                    onLanguageSelected = viewModel::setLanguage,
-                    onDarkModeChange = viewModel::setDarkMode,
-                    onInstantNotifsChange = viewModel::setInstantOrderNotifs,
-                    onSyncSupabase = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true) },
-                    onOpenSupport = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
-                    onSignOut = viewModel::signOut,
+                FellahScreen.FARMER_ACCOUNT -> {
+                    val pendingApprovalsCount = state.adminPendingVerifications.count { it.status == VerificationStatus.PENDING } +
+                        state.adminPendingWithdrawals.count { it.statusAr == "قيد التحويل" }
+                    FarmerAccountScreen(
+                        farmerName = state.userName,
+                        farmerRegion = state.selectedRegion,
+                        avatarUri = state.avatarUri,
+                        selectedLanguage = state.selectedLanguage,
+                        darkModeEnabled = state.darkModeEnabled,
+                        instantNotifsEnabled = state.instantOrderNotifsEnabled,
+                        productionModeOnly = state.productionModeOnly,
+                        isAdminAccount = state.isAdminAccount,
+                        isRoleLocked = state.isRoleLocked,
+                        pendingApprovalsCount = pendingApprovalsCount,
+                        pendingMessagesCount = state.pendingDirectOffersCount,
+                        verificationStatus = state.verificationStatus,
+                        isSubmittingVerification = state.isSubmittingVerification,
+                        supabaseConfigured = state.supabaseConfigured,
+                        supabaseSyncing = state.supabaseSyncing,
+                        supabaseStatusText = state.supabaseStatusText,
+                        onAvatarPicked = viewModel::setAvatarUri,
+                        onLanguageSelected = viewModel::setLanguage,
+                        onDarkModeChange = viewModel::setDarkMode,
+                        onInstantNotifsChange = viewModel::setInstantOrderNotifs,
+                        onProductionModeChange = viewModel::setProductionModeOnly,
+                        onOpenAdminConsole = { viewModel.navigateTo(FellahScreen.ADMIN_DASHBOARD) },
+                        onSubmitVerification = { docType, docNum, uri ->
+                            viewModel.submitVerificationDocument(UserRole.FARMER, docType, docNum, uri, context)
+                        },
+                        onSyncSupabase = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
+                        onOpenMessages = { viewModel.openDirectChat() },
+                        onOpenWholesalePrices = { viewModel.navigateTo(FellahScreen.WHOLESALE_PRICES) },
+                        onOpenColdStorage = { viewModel.navigateTo(FellahScreen.COLD_STORAGE) },
+                        onOpenDisputes = { viewModel.navigateTo(FellahScreen.DISPUTES) },
+                        onOpenLegalCndp = { viewModel.navigateTo(FellahScreen.LEGAL_CNDP) },
+                        onOpenGroupBuy = { viewModel.navigateTo(FellahScreen.GROUP_INPUT_BUY) },
+                        onOpenContracts = { viewModel.navigateTo(FellahScreen.PRE_HARVEST_CONTRACTS) },
+                        onOpenMachinery = { viewModel.navigateTo(FellahScreen.MACHINERY_RENTAL) },
+                        onOpenQrPassport = { viewModel.navigateTo(FellahScreen.QR_PASSPORT) },
+                        onOpenFlashAuctions = { viewModel.navigateTo(FellahScreen.FLASH_AUCTIONS) },
+                        onOpenReferral = { viewModel.navigateTo(FellahScreen.REFERRAL_LOYALTY) },
+                        onOpenAnnualStatement = { viewModel.navigateTo(FellahScreen.ANNUAL_STATEMENT) },
+                        simpleVoiceModeEnabled = state.simpleVoiceModeEnabled,
+                        onSimpleVoiceModeChange = viewModel::setSimpleVoiceMode,
+                        onOpenSupport = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
+                        onSignOut = viewModel::signOut,
+                    )
+                }
+
+                FellahScreen.FARMER_CHAT -> FellahChatScreen(
+                    messages = state.directMessages,
+                    activeThreadId = state.activeChatThreadId,
+                    onSelectThread = viewModel::selectChatThread,
+                    onSendMessage = { threadId, threadType, partnerName, partnerPhone, text, attachmentUri, offerPriceMad, offerQty, offerUnit, productNameAr ->
+                        viewModel.sendDirectChatMessage(
+                            threadId = threadId,
+                            threadType = threadType,
+                            partnerName = partnerName,
+                            partnerPhone = partnerPhone,
+                            text = text,
+                            attachmentUri = attachmentUri,
+                            offerPriceMad = offerPriceMad,
+                            offerQty = offerQty,
+                            offerUnit = offerUnit,
+                            productNameAr = productNameAr,
+                            context = context,
+                        )
+                    },
+                    onRespondOffer = viewModel::respondToDirectOffer,
+                    onSendVoiceNote = viewModel::sendDirectVoiceNote,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
                 )
 
                 FellahScreen.TRANSPORTER_HOME -> TransporterRequestsScreen(
-                    jobs = state.transporterJobs,
+                    jobs = state.visibleTransporterJobs,
                     vehicleProfile = state.vehicleProfile,
-                    todayTripsCount = 3,
-                    todayEarningsMad = 1450.0,
+                    todayTripsCount = state.visibleTransporterJobs.count { it.status == TransporterTripStatus.COMPLETED },
+                    todayEarningsMad = state.visibleTransporterJobs.filter { it.status == TransporterTripStatus.COMPLETED }.sumOf { it.feeMad },
                     onOpenTaskDetails = viewModel::openTransporterTask,
                     onAcceptTask = { jobId -> viewModel.acceptTransporterTask(jobId) },
+                    onPostReturnTrip = viewModel::postReturnTrip,
                 )
 
                 FellahScreen.TRANSPORTER_TRIPS -> TransporterTripsScreen(
-                    jobs = state.transporterJobs,
+                    jobs = state.visibleTransporterJobs,
                     onTrackTrip = viewModel::openTransporterTripOnMap,
                     onUpdateStatusTrip = viewModel::openTransporterTripExecution,
                     onStartBookedTrip = { trip -> viewModel.startBookedTrip(trip.id) },
@@ -445,6 +700,9 @@ fun FellahMarketApp(
                     isOffline = state.isOffline,
                     isDark = state.darkModeEnabled,
                     onSyncLiveGps = viewModel::syncLiveGpsStepOnMap,
+                    onBroadcastDeviceCoordinates = { jobId, lat, lng ->
+                        viewModel.updateLiveTruckCoordinates(jobId, lat, lng)
+                    },
                     onOpenGoogleMaps = { trip ->
                         val ok = openExternalNavigationMap(
                             context = context,
@@ -473,27 +731,42 @@ fun FellahMarketApp(
                 )
 
                 FellahScreen.TRANSPORTER_WALLET -> TransporterWalletScreen(
-                    availableBalanceMad = state.transporterWalletBalanceMad,
+                    availableBalanceMad = state.effectiveTransporterWalletBalanceMad,
                     pendingBalanceMad = state.transporterPendingBalanceMad,
-                    transactions = state.transporterWalletTransactions,
+                    transactions = state.visibleTransporterWalletTransactions,
                     onRequestWithdraw = viewModel::requestTransporterWithdrawal,
                 )
 
-                FellahScreen.TRANSPORTER_ACCOUNT -> TransporterAccountScreen(
-                    driverName = state.userName,
-                    vehicleProfile = state.vehicleProfile,
-                    completedTripsCount = state.transporterJobs.count { it.status == TransporterTripStatus.COMPLETED },
-                    selectedLanguage = state.selectedLanguage,
-                    darkModeEnabled = state.darkModeEnabled,
-                    instantNotifsEnabled = state.instantOrderNotifsEnabled,
-                    onLanguageSelected = viewModel::setLanguage,
-                    onDarkModeChange = viewModel::setDarkMode,
-                    onInstantNotifsChange = viewModel::setInstantOrderNotifs,
-                    onOpenVehicle = { viewModel.navigateTo(FellahScreen.TRANSPORTER_VEHICLE) },
-                    onOpenReports = { viewModel.navigateTo(FellahScreen.TRANSPORTER_REPORTS) },
-                    onOpenSupport = { viewModel.navigateTo(FellahScreen.TRANSPORTER_SUPPORT) },
-                    onSignOut = viewModel::signOut,
-                )
+                FellahScreen.TRANSPORTER_ACCOUNT -> {
+                    val pendingApprovalsCount = state.adminPendingVerifications.count { it.status == VerificationStatus.PENDING } +
+                        state.adminPendingWithdrawals.count { it.statusAr == "قيد التحويل" }
+                    TransporterAccountScreen(
+                        driverName = state.userName,
+                        vehicleProfile = state.vehicleProfile,
+                        completedTripsCount = state.visibleTransporterJobs.count { it.status == TransporterTripStatus.COMPLETED },
+                        selectedLanguage = state.selectedLanguage,
+                        darkModeEnabled = state.darkModeEnabled,
+                        instantNotifsEnabled = state.instantOrderNotifsEnabled,
+                        verificationStatus = state.verificationStatus,
+                        productionModeOnly = state.productionModeOnly,
+                        isAdminAccount = state.isAdminAccount,
+                        isRoleLocked = state.isRoleLocked,
+                        pendingApprovalsCount = pendingApprovalsCount,
+                        onLanguageSelected = viewModel::setLanguage,
+                        onDarkModeChange = viewModel::setDarkMode,
+                        onInstantNotifsChange = viewModel::setInstantOrderNotifs,
+                        onProductionModeChange = viewModel::setProductionModeOnly,
+                        onOpenAdminConsole = { viewModel.navigateTo(FellahScreen.ADMIN_DASHBOARD) },
+                        onOpenVehicle = { viewModel.navigateTo(FellahScreen.TRANSPORTER_VEHICLE) },
+                        onOpenReports = { viewModel.navigateTo(FellahScreen.TRANSPORTER_REPORTS) },
+                        onOpenColdStorage = { viewModel.navigateTo(FellahScreen.COLD_STORAGE) },
+                        onOpenDisputes = { viewModel.navigateTo(FellahScreen.DISPUTES) },
+                        onOpenLegalCndp = { viewModel.navigateTo(FellahScreen.LEGAL_CNDP) },
+                        onOpenReferral = { viewModel.navigateTo(FellahScreen.REFERRAL_LOYALTY) },
+                        onOpenSupport = { viewModel.navigateTo(FellahScreen.TRANSPORTER_SUPPORT) },
+                        onSignOut = viewModel::signOut,
+                    )
+                }
 
                 FellahScreen.TRANSPORTER_TASK_DETAILS -> TransporterTaskDetailsScreen(
                     task = state.selectedTransporterJob,
@@ -501,6 +774,28 @@ fun FellahMarketApp(
                     onCallFarmer = { task ->
                         val ok = openPhoneDialer(context, task.farmerPhone)
                         if (!ok) viewModel.showMessage("رقم ${task.farmerNameAr}: ${task.farmerPhone}")
+                    },
+                    onWhatsAppFarmer = { task ->
+                        val ok = openWhatsAppChat(
+                            context = context,
+                            phoneNumber = task.farmerPhone,
+                            prefilledMessage = "السلام عليكم ${task.farmerNameAr}، بخصوص مهمة النقل ${task.id} (${task.productTitleAr}) من ${task.originTitleAr}.",
+                        )
+                        if (!ok) viewModel.showMessage("تعذر فتح واتساب على هذا الجهاز")
+                    },
+                    onExportWaybill = { task ->
+                        val file = exportDeliveryWaybillPdf(
+                            context = context,
+                            referenceId = task.id,
+                            titleAr = "وصل شحن الناقل",
+                            partyName = "${task.farmerNameAr} -> ${task.traderNameAr}",
+                            originAr = task.originTitleAr,
+                            destAr = task.destinationTitleAr,
+                            cargoSummary = task.cargoSummaryAr,
+                            weightLabel = task.weightLabelAr,
+                            amountMad = task.feeMad,
+                        )
+                        if (file == null) viewModel.showMessage("تعذر إنشاء وصل الشحن PDF")
                     },
                     onAcceptTask = { jobId -> viewModel.acceptTransporterTask(jobId) },
                     onOpenExecution = viewModel::openTransporterTripExecution,
@@ -513,6 +808,28 @@ fun FellahMarketApp(
                     onOpenPod = { jobId ->
                         viewModel.navigateTo(FellahScreen.TRANSPORTER_POD)
                     },
+                    onWhatsAppTrader = { trip ->
+                        val ok = openWhatsAppChat(
+                            context = context,
+                            phoneNumber = trip.traderPhone,
+                            prefilledMessage = "السلام عليكم ${trip.traderNameAr}، بخصوص الرحلة ${trip.id} نحو ${trip.destinationTitleAr} عبر فلاح ماركت.",
+                        )
+                        if (!ok) viewModel.showMessage("تعذر فتح واتساب على هذا الجهاز")
+                    },
+                    onExportWaybill = { trip ->
+                        val file = exportDeliveryWaybillPdf(
+                            context = context,
+                            referenceId = trip.id,
+                            titleAr = "وصل شحن وتنفيذ",
+                            partyName = "${trip.farmerNameAr} -> ${trip.traderNameAr}",
+                            originAr = trip.originTitleAr,
+                            destAr = trip.destinationTitleAr,
+                            cargoSummary = trip.cargoSummaryAr,
+                            weightLabel = trip.weightLabelAr,
+                            amountMad = trip.feeMad,
+                        )
+                        if (file == null) viewModel.showMessage("تعذر إنشاء وصل الشحن PDF")
+                    },
                     onReportIssue = { tripId, category, desc ->
                         viewModel.submitTransporterIncident(tripId, category, desc)
                     },
@@ -521,13 +838,32 @@ fun FellahMarketApp(
                 FellahScreen.TRANSPORTER_POD -> TransporterPodScreen(
                     trip = state.selectedTransporterJob,
                     onBack = viewModel::navigateBack,
-                    onSubmitPod = viewModel::submitTransporterPod,
+                    onSubmitPod = { jobId, code, recipientName, notes, loadingUri, deliveryUri, actualWeightKg, cratesDelivered, cratesReturned ->
+                        viewModel.submitTransporterPod(
+                            jobId = jobId,
+                            code = code,
+                            recipientName = recipientName,
+                            notes = notes,
+                            loadingPhotoUri = loadingUri,
+                            deliveryPhotoUri = deliveryUri,
+                            context = context,
+                            actualWeightKg = actualWeightKg,
+                            cratesDelivered = cratesDelivered,
+                            cratesReturned = cratesReturned,
+                        )
+                    },
                 )
 
                 FellahScreen.TRANSPORTER_VEHICLE -> TransporterVehicleScreen(
                     vehicleProfile = state.vehicleProfile,
+                    verificationStatus = state.verificationStatus,
+                    submissions = state.verificationSubmissions,
+                    isSubmittingVerification = state.isSubmittingVerification,
                     onBack = viewModel::navigateBack,
                     onSaveVehicle = viewModel::saveVehicleProfile,
+                    onUploadVerificationDoc = { docType, docNum, uri ->
+                        viewModel.submitVerificationDocument(UserRole.TRANSPORTER, docType, docNum, uri, context)
+                    },
                 )
 
                 FellahScreen.TRANSPORTER_REPORTS -> TransporterReportsScreen(
@@ -542,7 +878,15 @@ fun FellahMarketApp(
                         val ok = openPhoneDialer(context, "+212522481020")
                         if (!ok) viewModel.showMessage("رقم الدعم اللوجستي: +212 5 22 48 10 20")
                     },
-                    onSubmitIncident = viewModel::submitTransporterIncident,
+                    onSubmitIncident = { tripId, category, description, photoUri ->
+                        viewModel.submitTransporterIncident(
+                            tripId = tripId,
+                            categoryAr = category,
+                            description = description,
+                            photoUri = photoUri,
+                            context = context,
+                        )
+                    },
                     onOpenLiveChat = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
                 )
 
@@ -591,7 +935,16 @@ fun FellahMarketApp(
                         viewModel.switchTab(FellahScreen.CART)
                     },
                     onRelatedClick = viewModel::openProduct,
-                    onChatSeller = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
+                    onChatSeller = {
+                        val p = state.selectedProduct
+                        viewModel.openDirectChat(
+                            threadId = "thread_offer_${p.id}",
+                            partnerName = p.sellerNameAr.ifBlank { "تعاونية سوس الفلاحية" },
+                            partnerPhone = "+212661208419",
+                            threadType = ChatThreadType.TRADER,
+                        )
+                    },
+                    onProposePriceOffer = viewModel::proposeProductPriceOffer,
                 )
 
                 FellahScreen.CART -> CartScreen(
@@ -612,7 +965,7 @@ fun FellahMarketApp(
                 )
 
                 FellahScreen.ORDERS -> OrdersScreen(
-                    orders = state.orders,
+                    orders = state.visibleOrders,
                     selectedFilter = state.selectedOrderFilter,
                     onSelectFilter = viewModel::setOrderFilter,
                     onTrackOrder = viewModel::openOrderTracking,
@@ -621,55 +974,104 @@ fun FellahMarketApp(
                     onOpenOrderModal = { order, tab -> viewModel.openSheet(ActiveSheet.Orders(order, tab)) },
                 )
 
-                FellahScreen.ORDER_TRACKING -> OrderTrackingScreen(
-                    order = state.trackedOrder,
-                    onBack = viewModel::navigateBack,
-                    onCallDriver = {
-                        val ok = openPhoneDialer(context, "+212612345678")
-                        if (!ok) viewModel.showMessage("رقم السائق: +212 6 12 34 56 78")
-                    },
-                    onCallFarmer = {
-                        val ok = openPhoneDialer(context, "+212661208419")
-                        if (!ok) viewModel.showMessage("رقم الفلاح: +212 6 61 20 84 19")
-                    },
-                    onMessageDriver = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
-                    onViewFullRoute = { viewModel.openSheet(ActiveSheet.OrderFullRoute) },
-                    onConfirmDelivery = { viewModel.confirmOrderDelivered(state.trackedOrder.id) },
-                )
+                FellahScreen.ORDER_TRACKING -> {
+                    val matchedShipment = state.shipments.firstOrNull { it.orderId == state.trackedOrder.id }
+                    OrderTrackingScreen(
+                        order = state.trackedOrder,
+                        trackedShipment = matchedShipment,
+                        isOffline = state.isOffline,
+                        isDark = state.darkModeEnabled,
+                        onRefreshTracking = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
+                        onBack = viewModel::navigateBack,
+                        onCallDriver = {
+                            val ok = openPhoneDialer(context, "+212612345678")
+                            if (!ok) viewModel.showMessage("رقم السائق: +212 6 12 34 56 78")
+                        },
+                        onCallFarmer = {
+                            val ok = openPhoneDialer(context, "+212661208419")
+                            if (!ok) viewModel.showMessage("رقم الفلاح: +212 6 61 20 84 19")
+                        },
+                        onWhatsAppDriver = {
+                            val ok = openWhatsAppChat(
+                                context = context,
+                                phoneNumber = "+212612345678",
+                                prefilledMessage = "السلام عليكم، أتابع الشحنة ${state.trackedOrder.id} (${state.trackedOrder.itemsSummaryAr}) عبر منصة فلاح ماركت.",
+                            )
+                            if (!ok) viewModel.showMessage("تعذر فتح واتساب على هذا الجهاز")
+                        },
+                        onExportWaybillPdf = {
+                            val file = exportDeliveryWaybillPdf(
+                                context = context,
+                                referenceId = state.trackedOrder.id,
+                                titleAr = "وصل شحن التاجر",
+                                partyName = state.trackedOrder.sellerAr,
+                                originAr = matchedShipment?.pickupRegion ?: state.trackedOrder.sellerAr,
+                                destAr = matchedShipment?.dropoffAddress ?: state.selectedRegion,
+                                cargoSummary = state.trackedOrder.itemsSummaryAr,
+                                weightLabel = state.trackedOrder.itemsCountLabel,
+                                amountMad = state.trackedOrder.totalMad,
+                                deliveryPin = state.trackedOrder.deliveryPin,
+                            )
+                            if (file == null) viewModel.showMessage("تعذر إنشاء وصل الشحن PDF")
+                        },
+                        onMessageDriver = { viewModel.navigateTo(FellahScreen.SUPPORT_CHAT) },
+                        onViewFullRoute = { viewModel.openSheet(ActiveSheet.OrderFullRoute) },
+                        onConfirmDelivery = {
+                            viewModel.confirmOrderDelivered(state.trackedOrder.id)
+                            ratingTarget = Triple(
+                                state.trackedOrder.id,
+                                state.trackedOrder.sellerAr.ifBlank { "تعاونية سوس الفلاحية" },
+                                UserRole.FARMER,
+                            )
+                        },
+                    )
+                }
 
-                FellahScreen.PROFILE -> ProfileScreen(
-                    userName = state.userName,
-                    userEmail = state.userEmail,
-                    userPhone = state.userPhone,
-                    selectedRegion = state.selectedRegion,
-                    selectedLanguage = state.selectedLanguage,
-                    darkModeEnabled = state.darkModeEnabled,
-                    followedSellers = state.followedSellers,
-                    avatarUri = state.avatarUri,
-                    onAvatarPicked = viewModel::setAvatarUri,
-                    onNavigate = { viewModel.navigateTo(it) },
-                    onSignOut = viewModel::signOut,
-                    onOpenAccountCore = { tab -> viewModel.openSheet(ActiveSheet.AccountCore(tab)) },
-                    onOpenAccountExtras = { tab -> viewModel.openSheet(ActiveSheet.AccountExtras(tab)) },
-                    onLanguageSelected = viewModel::setLanguage,
-                    onDarkModeChange = viewModel::setDarkMode,
-                    onUnfollowSeller = viewModel::toggleFollowSeller,
-                    onVisitSeller = { seller ->
-                        viewModel.updateSearchQuery(seller)
-                        viewModel.selectCategory("all", openCatalog = true)
-                    },
-                    supabaseConfigured = state.supabaseConfigured,
-                    supabaseSyncing = state.supabaseSyncing,
-                    supabaseStatusText = state.supabaseStatusText,
-                    onSyncSupabase = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true) },
-                )
+                FellahScreen.PROFILE -> {
+                    val pendingApprovalsCount = state.adminPendingVerifications.count { it.status == VerificationStatus.PENDING } +
+                        state.adminPendingWithdrawals.count { it.statusAr == "قيد التحويل" }
+                    ProfileScreen(
+                        userName = state.userName,
+                        userEmail = state.userEmail,
+                        userPhone = state.userPhone,
+                        selectedRegion = state.selectedRegion,
+                        selectedLanguage = state.selectedLanguage,
+                        darkModeEnabled = state.darkModeEnabled,
+                        instantNotifsEnabled = state.instantOrderNotifsEnabled,
+                        productionModeOnly = state.productionModeOnly,
+                        isAdminAccount = state.isAdminAccount,
+                        isRoleLocked = state.isRoleLocked,
+                        pendingApprovalsCount = pendingApprovalsCount,
+                        followedSellers = state.followedSellers,
+                        avatarUri = state.avatarUri,
+                        onAvatarPicked = viewModel::setAvatarUri,
+                        onNavigate = { viewModel.navigateTo(it) },
+                        onSignOut = viewModel::signOut,
+                        onOpenAccountCore = { tab -> viewModel.openSheet(ActiveSheet.AccountCore(tab)) },
+                        onOpenAccountExtras = { tab -> viewModel.openSheet(ActiveSheet.AccountExtras(tab)) },
+                        onLanguageSelected = viewModel::setLanguage,
+                        onDarkModeChange = viewModel::setDarkMode,
+                        onInstantNotifsChange = viewModel::setInstantOrderNotifs,
+                        onProductionModeChange = viewModel::setProductionModeOnly,
+                        onOpenAdminConsole = { viewModel.navigateTo(FellahScreen.ADMIN_DASHBOARD) },
+                        onUnfollowSeller = viewModel::toggleFollowSeller,
+                        onVisitSeller = { seller ->
+                            viewModel.updateSearchQuery(seller)
+                            viewModel.selectCategory("all", openCatalog = true)
+                        },
+                        supabaseConfigured = state.supabaseConfigured,
+                        supabaseSyncing = state.supabaseSyncing,
+                        supabaseStatusText = state.supabaseStatusText,
+                        onSyncSupabase = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
+                    )
+                }
 
                 FellahScreen.FARMER_DASHBOARD -> FarmerDashboardScreen(
                     products = state.products,
                     currentUserId = state.authUserId,
                     farmerName = state.userName,
                     farmerRegion = state.selectedRegion,
-                    walletBalanceMad = state.walletBalanceMad,
+                    walletBalanceMad = state.effectiveFarmerWalletBalanceMad,
                     onBack = viewModel::navigateBack,
                     onAddCrop = { viewModel.navigateTo(FellahScreen.ADD_CROP) },
                     onOpenWallet = { viewModel.navigateTo(FellahScreen.FARMER_WALLET) },
@@ -688,11 +1090,11 @@ fun FellahMarketApp(
                 )
 
                 FellahScreen.FARMER_WALLET -> FarmerWalletScreen(
-                    balanceMad = state.walletBalanceMad,
+                    balanceMad = state.effectiveFarmerWalletBalanceMad,
                     pendingMad = state.pendingBalanceMad,
-                    transactions = state.walletTransactions,
+                    transactions = state.visibleWalletTransactions,
                     onBack = viewModel::navigateBack,
-                    onWithdraw = viewModel::requestWithdrawal,
+                    onWithdraw = { amt -> viewModel.requestWithdrawal(amt) },
                     onOpenWithdrawSheet = { viewModel.openSheet(ActiveSheet.WalletWithdraw(WithdrawStateTab.FORM)) },
                 )
 
@@ -752,17 +1154,165 @@ fun FellahMarketApp(
                     onRequestClauseEdit = { viewModel.openSheet(ActiveSheet.WholesaleEditClause) },
                 )
 
+                FellahScreen.ADMIN_LOGIN -> AdminLoginScreen(
+                    isLoading = state.adminLoginLoading,
+                    errorMessage = state.adminLoginError,
+                    isSupabaseConfigured = state.supabaseConfigured,
+                    lockoutSecondsLeft = state.adminLoginLockoutSecondsLeft,
+                    onSubmit = viewModel::signInAsAdmin,
+                    onClearError = viewModel::clearAdminLoginError,
+                    onBack = viewModel::navigateBack,
+                )
+
                 FellahScreen.ADMIN_DASHBOARD -> AdminDashboardScreen(
                     alertsCount = state.adminAlerts.count { !it.resolved },
+                    pendingVerificationsCount = state.adminPendingVerifications.count { it.status == VerificationStatus.PENDING },
+                    pendingWithdrawalsCount = state.adminPendingWithdrawals.count { it.statusAr == "قيد التحويل" },
+                    verifications = state.adminPendingVerifications,
+                    withdrawals = state.adminPendingWithdrawals,
+                    disputes = state.escrowDisputes,
+                    alerts = state.adminAlerts,
+                    managedUsers = state.adminManagedUsers,
+                    flashAuctions = state.flashAuctions,
+                    products = state.products,
+                    groupDeals = state.groupInputDeals,
+                    contracts = state.preHarvestContracts,
+                    machinery = state.machineryListings,
+                    coldHubs = state.coldStorageHubs,
+                    wholesalePrices = state.wholesalePrices,
+                    featureFlags = state.adminFeatureFlags,
+                    feeConfig = state.adminFeeConfig,
+                    referralSummary = state.referralSummary,
+                    auditLog = state.adminAuditLog,
+                    callbacks = AdminCommandCallbacks(
+                        onReviewVerification = viewModel::reviewVerificationAsAdmin,
+                        onReviewWithdrawal = viewModel::reviewWithdrawalAsAdmin,
+                        onResolveDispute = viewModel::resolveEscrowDisputeAsAdmin,
+                        onResolveAlert = viewModel::resolveAlert,
+                        onUpdateUserStatus = viewModel::updateAdminManagedUserStatus,
+                        onToggleAuctionPaused = viewModel::toggleAuctionPaused,
+                        onExtendAuction = { id -> viewModel.extendAuctionTime(id) },
+                        onToggleAuctionClosed = viewModel::toggleAuctionClosed,
+                        onToggleProductPaused = viewModel::toggleCropPaused,
+                        onDeleteProduct = viewModel::deleteCrop,
+                        onToggleGroupDealOpen = viewModel::toggleGroupDealOpen,
+                        onUpdateContractStatus = viewModel::updateContractStatus,
+                        onToggleMachineryAvailable = viewModel::toggleMachineryAvailable,
+                        onToggleColdStorageActive = viewModel::toggleColdStorageHubActive,
+                        onAddWholesalePrice = viewModel::adminAddWholesalePrice,
+                        onUpdateFeatureFlags = viewModel::updateAdminFeatureFlags,
+                        onUpdateFeeConfig = viewModel::updateAdminFeeConfig,
+                    ),
                     onBack = viewModel::navigateBack,
                     onOpenGovernance = { viewModel.navigateTo(FellahScreen.ADMIN_GOVERNANCE) },
                     onOpenAdminModal = { tab -> viewModel.openSheet(ActiveSheet.AdminModals(tab)) },
+                    onNotify = viewModel::showMessage,
                 )
 
                 FellahScreen.ADMIN_GOVERNANCE -> AdminGovernanceScreen(
                     alerts = state.adminAlerts,
+                    verifications = state.adminPendingVerifications,
+                    withdrawals = state.adminPendingWithdrawals,
+                    disputes = state.escrowDisputes,
                     onResolveAlert = viewModel::resolveAlert,
+                    onReviewVerification = viewModel::reviewVerificationAsAdmin,
+                    onReviewWithdrawal = viewModel::reviewWithdrawalAsAdmin,
+                    onResolveDispute = viewModel::resolveEscrowDisputeAsAdmin,
                     onBack = viewModel::navigateBack,
+                )
+
+                FellahScreen.WHOLESALE_PRICES -> WholesalePricesScreen(
+                    prices = state.wholesalePrices,
+                    myProducts = if (state.authUserId != null) {
+                        state.products.filter { it.sellerId == state.authUserId }
+                    } else state.products,
+                    onBack = viewModel::navigateBack,
+                    onRefresh = viewModel::refreshWholesalePrices,
+                )
+
+                FellahScreen.COLD_STORAGE -> ColdStorageScreen(
+                    hubs = state.coldStorageHubs,
+                    bookings = state.coldStorageBookings,
+                    onBookStorage = viewModel::bookColdStorage,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
+                )
+
+                FellahScreen.DISPUTES -> EscrowDisputeScreen(
+                    disputes = state.escrowDisputes,
+                    defaultOrderId = state.trackedOrder.id.ifBlank { "FM-2041" },
+                    defaultCounterpartName = state.trackedOrder.sellerAr.ifBlank { "الطرف الثاني في المعاملة" },
+                    defaultAmountMad = state.trackedOrder.totalMad.takeIf { it > 0.0 } ?: 1250.0,
+                    onCreateDispute = { orderId, counterpart, reason, desc, amountMad, photoUri ->
+                        viewModel.createEscrowDispute(
+                            orderId = orderId,
+                            counterpart = counterpart,
+                            reason = reason,
+                            description = desc,
+                            amountMad = amountMad,
+                            photoUri = photoUri,
+                            context = context,
+                        )
+                    },
+                    onBack = viewModel::navigateBack,
+                )
+
+                FellahScreen.LEGAL_CNDP -> LegalCndpScreen(
+                    onBack = viewModel::navigateBack,
+                )
+
+                FellahScreen.GROUP_INPUT_BUY -> GroupInputBuyScreen(
+                    deals = state.groupInputDeals,
+                    onJoinDeal = viewModel::joinGroupInputDeal,
+                    onBack = viewModel::navigateBack,
+                )
+
+                FellahScreen.PRE_HARVEST_CONTRACTS -> PreHarvestContractsScreen(
+                    contracts = state.preHarvestContracts,
+                    userName = state.userName,
+                    defaultRegion = state.selectedRegion,
+                    onCreateContract = viewModel::createPreHarvestContract,
+                    onUpdateStatus = viewModel::updateContractStatus,
+                    onBack = viewModel::navigateBack,
+                )
+
+                FellahScreen.MACHINERY_RENTAL -> MachineryRentalScreen(
+                    listings = state.machineryListings,
+                    bookings = state.machineryBookings,
+                    onBookMachinery = viewModel::bookMachinery,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
+                )
+
+                FellahScreen.QR_PASSPORT -> QrPassportScreen(
+                    products = state.products,
+                    farmerRegion = state.selectedRegion,
+                    farmerName = state.userName,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
+                )
+
+                FellahScreen.FLASH_AUCTIONS -> FlashAuctionsScreen(
+                    auctions = state.flashAuctions,
+                    defaultRegion = state.selectedRegion,
+                    onPlaceBid = viewModel::placeAuctionBid,
+                    onCreateAuction = viewModel::createFlashAuction,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
+                )
+
+                FellahScreen.REFERRAL_LOYALTY -> ReferralLoyaltyScreen(
+                    summary = state.referralSummary,
+                    onRedeemCode = viewModel::redeemReferralCode,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
+                )
+
+                FellahScreen.ANNUAL_STATEMENT -> AnnualStatementScreen(
+                    cooperativeName = state.userName.ifBlank { "تعاونية فلاح ماركت" },
+                    lines = state.annualProfitLines,
+                    onBack = viewModel::navigateBack,
+                    onShowMessage = viewModel::showMessage,
                 )
             }
         }

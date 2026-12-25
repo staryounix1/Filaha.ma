@@ -14,12 +14,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +55,15 @@ fun ProductDetailsScreen(
     onBuyNow: (Product, Int) -> Unit,
     onRelatedClick: (Product) -> Unit,
     onChatSeller: () -> Unit,
+    onProposePriceOffer: (product: Product, proposedPriceMad: Double, qty: Int) -> Unit = { _, _, _ -> },
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var quantity by remember(product.id) { mutableIntStateOf(product.minOrderQty.coerceAtLeast(1)) }
+    var showNegotiateDialog by remember { mutableStateOf(false) }
+    var offerPriceInput by remember(product.id) { mutableStateOf(String.format(java.util.Locale.US, "%.2f", product.priceMad * 0.9)) }
+    var offerQtyInput by remember(product.id) { mutableStateOf(product.minOrderQty.coerceAtLeast(50).toString()) }
     val galleryUrls = remember(product.id, product.imageUri, product.imageUris) {
         buildList {
             if (product.imageUris.isNotEmpty()) addAll(product.imageUris)
@@ -70,6 +76,56 @@ fun ProductDetailsScreen(
     val displayIndex = (selectedImageIndex + 1).coerceAtMost(totalGalleryCount)
     val wholesalePrice = product.wholesalePriceMad ?: (product.priceMad * 0.85)
     val minWholesale = if (product.minOrderQty > 1) product.minOrderQty else 50
+
+    if (showNegotiateDialog) {
+        AlertDialog(
+            onDismissRequest = { showNegotiateDialog = false },
+            title = { Text("تفاوض على السعر مع ${product.sellerNameAr}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "السعر المعلن: ${formatMad(product.priceMad)} / ${product.unitAr}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = offerPriceInput,
+                        onValueChange = { offerPriceInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("سعرك المقترح (د.م / ${product.unitAr})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("product_offer_price_input"),
+                    )
+                    OutlinedTextField(
+                        value = offerQtyInput,
+                        onValueChange = { offerQtyInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("الكمية المطلوبة (${product.unitAr})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("product_offer_qty_input"),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val p = offerPriceInput.toDoubleOrNull() ?: product.priceMad
+                        val q = offerQtyInput.toIntOrNull()?.coerceAtLeast(1) ?: 50
+                        showNegotiateDialog = false
+                        onProposePriceOffer(product, p, q)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("product_submit_offer_button"),
+                ) {
+                    Text("إرسال العرض للشات")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNegotiateDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("إلغاء")
+                }
+            },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -299,12 +355,22 @@ fun ProductDetailsScreen(
                             onClick = onChatSeller,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, cs.outlineVariant),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("product_chat_seller_button"),
                         ) {
                             Icon(Icons.Rounded.Chat, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("مراسلة الفلاح", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurface)
                         }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { showNegotiateDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("product_negotiate_button"),
+                    ) {
+                        Icon(Icons.Rounded.PriceChange, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("تفاوض على السعر (عرض مضاد مباشر)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                     }
                 }
             }

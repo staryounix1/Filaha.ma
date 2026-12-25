@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,10 +36,13 @@ import androidx.compose.ui.unit.dp
 import com.example.model.TransporterExecutionStep
 import com.example.model.TransporterJob
 import com.example.model.VehicleProfile
+import com.example.model.VerificationStatus
+import com.example.model.VerificationSubmission
 import com.example.model.WalletTransaction
 import com.example.state.formatMad
 import com.example.ui.components.TransporterSubTopBar
 import com.example.ui.theme.*
+import com.example.util.FellahSystemNotifier
 import com.example.util.exportTransporterReportCsv
 import com.example.util.exportTransporterReportPdf
 import com.example.util.getFileDisplayName
@@ -53,6 +58,8 @@ fun TransporterTripExecutionScreen(
     onBack: () -> Unit,
     onAdvanceStep: (String) -> Unit,
     onOpenPod: (String) -> Unit,
+    onWhatsAppTrader: (TransporterJob) -> Unit = {},
+    onExportWaybill: (TransporterJob) -> Unit = {},
     onReportIssue: (tripId: String, category: String, description: String) -> Unit,
 ) {
     BackHandler { onBack() }
@@ -253,6 +260,32 @@ fun TransporterTripExecutionScreen(
                 }
             }
 
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = { onWhatsAppTrader(trip) },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("execution_whatsapp_trader_button"),
+                    ) {
+                        Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("واتساب التاجر", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                    FilledTonalButton(
+                        onClick = { onExportWaybill(trip) },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("execution_export_waybill_button"),
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("وصل الشحن PDF", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+
             // Primary Next Action CTA
             item {
                 if (currentStep < 4) {
@@ -321,6 +354,9 @@ fun TransporterPodScreen(
         notes: String,
         loadingPhotoUri: String?,
         deliveryPhotoUri: String?,
+        actualWeightKg: Int,
+        cratesDelivered: Int,
+        cratesReturned: Int,
     ) -> Unit,
 ) {
     BackHandler { onBack() }
@@ -330,6 +366,12 @@ fun TransporterPodScreen(
     var podCode by remember { mutableStateOf(trip.podCode) }
     var recipientName by remember { mutableStateOf(trip.recipientName) }
     var podNotes by remember { mutableStateOf(trip.podNotes) }
+    val initialWeightDigits = remember(trip.id, trip.actualWeightKg, trip.weightLabelAr) {
+        (trip.actualWeightKg ?: trip.weightLabelAr.filter { it.isDigit() }.toIntOrNull() ?: 500).toString()
+    }
+    var actualWeightInput by remember(trip.id) { mutableStateOf(initialWeightDigits) }
+    var cratesDeliveredInput by remember(trip.id) { mutableStateOf(trip.cratesDelivered.takeIf { it > 0 }?.toString() ?: "25") }
+    var cratesReturnedInput by remember(trip.id) { mutableStateOf(trip.cratesReturned.toString()) }
     var loadingUri by remember { mutableStateOf(trip.loadingPhotoUri) }
     var deliveryUri by remember { mutableStateOf(trip.deliveryPhotoUri) }
 
@@ -504,6 +546,42 @@ fun TransporterPodScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                         )
+
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                        Text(
+                            text = "ميزان الباسكول وتتبع الصناديق الفارغة",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = cs.primary,
+                        )
+                        OutlinedTextField(
+                            value = actualWeightInput,
+                            onValueChange = { actualWeightInput = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("الوزن الصافي الفعلي عند الميزان (كغ)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth().testTag("pod_actual_weight_input"),
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = cratesDeliveredInput,
+                                onValueChange = { cratesDeliveredInput = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("الصناديق المسلمة") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f).testTag("pod_crates_delivered_input"),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            OutlinedTextField(
+                                value = cratesReturnedInput,
+                                onValueChange = { cratesReturnedInput = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("الفارغة المرجعة") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f).testTag("pod_crates_returned_input"),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -512,7 +590,17 @@ fun TransporterPodScreen(
             item {
                 Button(
                     onClick = {
-                        onSubmitPod(trip.id, podCode, recipientName, podNotes, loadingUri, deliveryUri)
+                        onSubmitPod(
+                            trip.id,
+                            podCode,
+                            recipientName,
+                            podNotes,
+                            loadingUri,
+                            deliveryUri,
+                            actualWeightInput.toIntOrNull() ?: 500,
+                            cratesDeliveredInput.toIntOrNull() ?: 0,
+                            cratesReturnedInput.toIntOrNull() ?: 0,
+                        )
                     },
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier
@@ -538,13 +626,15 @@ fun TransporterWalletScreen(
     availableBalanceMad: Double,
     pendingBalanceMad: Double,
     transactions: List<WalletTransaction>,
-    onRequestWithdraw: (Double) -> Boolean,
+    onRequestWithdraw: (amountMad: Double, methodLabel: String, destinationRef: String) -> Boolean,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.background.red < 0.2f
 
     var showWithdrawDialog by remember { mutableStateOf(false) }
     var withdrawAmountText by remember { mutableStateOf("2500") }
+    var payoutMethod by remember { mutableStateOf("تحويل بنكي (RIB)") }
+    var payoutRef by remember { mutableStateOf("007 780 0004512000308841 22") }
 
     if (showWithdrawDialog) {
         AlertDialog(
@@ -552,12 +642,12 @@ fun TransporterWalletScreen(
             containerColor = cs.surfaceContainerLowest,
             title = {
                 Text(
-                    text = "طلب سحب بنكي",
+                    text = "طلب سحب الأرباح",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = withdrawAmountText,
                         onValueChange = { withdrawAmountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
@@ -567,23 +657,48 @@ fun TransporterWalletScreen(
                         modifier = Modifier.fillMaxWidth().testTag("transporter_withdraw_amount_input"),
                         shape = RoundedCornerShape(12.dp),
                     )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.surfaceContainerLow,
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text("الحساب البنكي المعتمد", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            Spacer(Modifier.height(2.dp))
-                            Text("RIB: 007 780 0004512000308841 22", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = cs.onSurface)
+                    Text("طريقة الاستلام", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("تحويل بنكي (RIB)", "كاش بلوس (CashPlus)", "وفاكاش (WafaCash)").forEach { m ->
+                            val picked = payoutMethod == m
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (picked) cs.primaryContainer else cs.surfaceContainerLow,
+                                border = BorderStroke(1.dp, if (picked) cs.primary else cs.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        payoutMethod = m
+                                        payoutRef = if (m.contains("RIB")) "007 780 0004512000308841 22" else "CIN: BK449120"
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(m, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                                    if (picked) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
+                    OutlinedTextField(
+                        value = payoutRef,
+                        onValueChange = { payoutRef = it },
+                        label = { Text(if (payoutMethod.contains("RIB")) "رقم RIB البنكي" else "رقم البطاقة الوطنية (CIN)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val amt = withdrawAmountText.toDoubleOrNull() ?: 0.0
-                        if (onRequestWithdraw(amt)) {
+                        if (onRequestWithdraw(amt, payoutMethod, payoutRef.trim())) {
                             showWithdrawDialog = false
                         }
                     },
@@ -742,17 +857,34 @@ fun TransporterAccountScreen(
     selectedLanguage: String,
     darkModeEnabled: Boolean,
     instantNotifsEnabled: Boolean,
+    verificationStatus: VerificationStatus = VerificationStatus.UNVERIFIED,
+    productionModeOnly: Boolean = false,
+    isAdminAccount: Boolean = false,
+    isRoleLocked: Boolean = false,
+    pendingApprovalsCount: Int = 0,
     onLanguageSelected: (String) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onInstantNotifsChange: (Boolean) -> Unit,
+    onProductionModeChange: (Boolean) -> Unit = {},
+    onOpenAdminConsole: () -> Unit = {},
     onOpenVehicle: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenSupport: () -> Unit,
+    onOpenColdStorage: () -> Unit = {},
+    onOpenDisputes: () -> Unit = {},
+    onOpenLegalCndp: () -> Unit = {},
+    onOpenReferral: () -> Unit = {},
     onSignOut: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.background.red < 0.2f
+    val context = LocalContext.current
     var showLanguageDialog by remember { mutableStateOf(false) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onInstantNotifsChange(granted)
+    }
 
     if (showLanguageDialog) {
         AlertDialog(
@@ -835,17 +967,32 @@ fun TransporterAccountScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                 color = cs.onSurface,
                             )
+                            val verBg = when (verificationStatus) {
+                                VerificationStatus.VERIFIED -> if (isDark) cs.primaryContainer else PrimarySoft
+                                VerificationStatus.PENDING -> WarningSoft
+                                VerificationStatus.REJECTED -> cs.errorContainer
+                                VerificationStatus.UNVERIFIED -> cs.surfaceContainerHigh
+                            }
+                            val verFg = when (verificationStatus) {
+                                VerificationStatus.VERIFIED -> cs.primary
+                                VerificationStatus.PENDING -> OnWarningSoft
+                                VerificationStatus.REJECTED -> cs.onErrorContainer
+                                VerificationStatus.UNVERIFIED -> cs.onSurfaceVariant
+                            }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
-                                color = if (isDark) cs.primaryContainer else PrimarySoft,
+                                color = verBg,
+                                modifier = Modifier
+                                    .clickable { onOpenVehicle() }
+                                    .testTag("transporter_verification_badge"),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = cs.primary, modifier = Modifier.size(13.dp))
-                                    Text("ناقل موثق", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.primary)
+                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = verFg, modifier = Modifier.size(13.dp))
+                                    Text(verificationStatus.labelAr, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = verFg)
                                 }
                             }
                         }
@@ -854,6 +1001,22 @@ fun TransporterAccountScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant,
                         )
+                        if (isRoleLocked) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = cs.secondaryContainer,
+                                modifier = Modifier.testTag("transporter_role_locked_badge"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(12.dp))
+                                    Text("دور الناقل مقفول (وضع الإنتاج)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.onSecondaryContainer)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -951,7 +1114,47 @@ fun TransporterAccountScreen(
                             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = cs.primary)
                             Text("إشعارات المهام الفورية", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
                         }
-                        Switch(checked = instantNotifsEnabled, onCheckedChange = onInstantNotifsChange)
+                        Switch(
+                            checked = instantNotifsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !FellahSystemNotifier.hasNotificationPermission(context)) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onInstantNotifsChange(enabled)
+                                }
+                            },
+                        )
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = cs.primary)
+                            Text(
+                                "وضع الإنتاج (بيانات حية فقط)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(
+                            checked = productionModeOnly,
+                            onCheckedChange = onProductionModeChange,
+                            modifier = Modifier.testTag("transporter_production_mode_switch"),
+                        )
                     }
 
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
@@ -991,6 +1194,112 @@ fun TransporterAccountScreen(
                         }
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
                     }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenColdStorage() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("transporter_open_cold_storage_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = cs.primary)
+                            Text("محطات التبريد (Frigo)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenDisputes() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("transporter_open_disputes_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Gavel, contentDescription = null, tint = ErrorRed)
+                            Text("إدارة النزاعات وحماية الضمان", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenLegalCndp() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("transporter_open_legal_cndp_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.PrivacyTip, contentDescription = null, tint = cs.primary)
+                            Text("الخصوصية والقانون 09-08 (CNDP)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenReferral() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("transporter_open_referral_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = HarvestGold)
+                            Text("سفير فلاح ماركت (الإحالة)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    if (isAdminAccount || !productionModeOnly) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable { onOpenAdminConsole() }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .testTag("transporter_open_admin_console_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = cs.primary)
+                                Text(
+                                    text = if (isAdminAccount) "لوحة الإدارة والموافقات" else "معاينة لوحة الإدارة",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = cs.onSurface,
+                                )
+                            }
+                            if (pendingApprovalsCount > 0) {
+                                Surface(shape = RoundedCornerShape(999.dp), color = cs.primaryContainer) {
+                                    Text("$pendingApprovalsCount", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.onPrimaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                }
+                            } else {
+                                Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1027,8 +1336,12 @@ fun TransporterAccountScreen(
 @Composable
 fun TransporterVehicleScreen(
     vehicleProfile: VehicleProfile,
+    verificationStatus: VerificationStatus = VerificationStatus.UNVERIFIED,
+    submissions: List<VerificationSubmission> = emptyList(),
+    isSubmittingVerification: Boolean = false,
     onBack: () -> Unit,
     onSaveVehicle: (type: String, capacity: String, plate: String, regions: List<String>) -> Unit,
+    onUploadVerificationDoc: (docTypeAr: String, docNumber: String, uri: String) -> Unit = { _, _, _ -> },
 ) {
     BackHandler { onBack() }
     val cs = MaterialTheme.colorScheme
@@ -1038,6 +1351,15 @@ fun TransporterVehicleScreen(
     var capacityText by remember { mutableStateOf(vehicleProfile.maxCapacity) }
     var plateText by remember { mutableStateOf(vehicleProfile.plateNumber) }
     var regions by remember { mutableStateOf(vehicleProfile.coveredRegions) }
+    var activeDocType by remember { mutableStateOf("البطاقة الرمادية (Carte Grise)") }
+
+    val docPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            onUploadVerificationDoc(activeDocType, plateText, uri.toString())
+        }
+    }
 
     val allMoroccanRegions = listOf(
         "سوس ماسة",
@@ -1057,7 +1379,7 @@ fun TransporterVehicleScreen(
     ) {
         TransporterSubTopBar(
             title = "إدارة المركبة والوثائق",
-            badgeText = if (vehicleProfile.isVerified) "موثقة" else "قيد المراجعة",
+            badgeText = verificationStatus.labelAr,
             badgeContainerColor = if (isDark) cs.primaryContainer else PrimarySoft,
             badgeContentColor = cs.primary,
             onBack = onBack,
@@ -1166,30 +1488,58 @@ fun TransporterVehicleScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("وثائق التوثيق", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurface)
+                        Text("وثائق التوثيق (اضغط للرفع)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = cs.onSurface)
                         listOf(
                             "رخصة السياقة (صنف C)",
                             "البطاقة الرمادية (Carte Grise)",
                             "شهادة التأمين سارية",
-                        ).forEach { doc ->
+                        ).forEachIndexed { idx, doc ->
+                            val matchingSub = submissions.firstOrNull { it.docTypeAr == doc }
+                            val docStatus = matchingSub?.status ?: if (verificationStatus == VerificationStatus.VERIFIED) VerificationStatus.VERIFIED else VerificationStatus.UNVERIFIED
+                            val pillBg = when (docStatus) {
+                                VerificationStatus.VERIFIED -> if (isDark) cs.primaryContainer else PrimarySoft
+                                VerificationStatus.PENDING -> WarningSoft
+                                VerificationStatus.REJECTED -> cs.errorContainer
+                                VerificationStatus.UNVERIFIED -> cs.surfaceContainerHigh
+                            }
+                            val pillFg = when (docStatus) {
+                                VerificationStatus.VERIFIED -> cs.primary
+                                VerificationStatus.PENDING -> OnWarningSoft
+                                VerificationStatus.REJECTED -> cs.onErrorContainer
+                                VerificationStatus.UNVERIFIED -> cs.onSurfaceVariant
+                            }
+                            val pillLabel = when (docStatus) {
+                                VerificationStatus.VERIFIED -> "موثقة ✓"
+                                VerificationStatus.PENDING -> "قيد المراجعة"
+                                VerificationStatus.REJECTED -> "إعادة الرفع"
+                                VerificationStatus.UNVERIFIED -> "رفع صورة"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = cs.surfaceContainerLow,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(enabled = !isSubmittingVerification) {
+                                        activeDocType = doc
+                                        docPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                    .testTag("transporter_upload_doc_$idx"),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(doc, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
+                                    Text(doc, style = MaterialTheme.typography.bodyMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (isDark) cs.primaryContainer else PrimarySoft,
+                                        color = pillBg,
                                     ) {
                                         Text(
-                                            text = "مقبولة",
+                                            text = if (isSubmittingVerification && activeDocType == doc) "جاري الرفع..." else pillLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = cs.primary,
+                                            color = pillFg,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         )
                                     }

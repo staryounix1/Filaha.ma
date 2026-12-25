@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,11 +23,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.model.TransporterJob
 import com.example.model.TransporterTripStatus
 import com.example.model.VehicleProfile
@@ -31,6 +37,7 @@ import com.example.state.formatMad
 import com.example.ui.components.OpenStreetMapLiveView
 import com.example.ui.components.TransporterSubTopBar
 import com.example.ui.theme.*
+import com.example.util.getLastKnownCoarseCoordinates
 
 /**
  * 1. طلبات النقل (الرئيسية) — html__26
@@ -43,6 +50,7 @@ fun TransporterRequestsScreen(
     todayEarningsMad: Double,
     onOpenTaskDetails: (TransporterJob) -> Unit,
     onAcceptTask: (String) -> Unit,
+    onPostReturnTrip: (origin: String, destination: String, feeMad: Double, cargoHint: String) -> Unit = { _, _, _, _ -> },
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.background.red < 0.2f
@@ -52,6 +60,11 @@ fun TransporterRequestsScreen(
     var filterCargo by remember { mutableStateOf("الكل") }
     var minFeeText by remember { mutableStateOf("") }
     var showFilterModal by remember { mutableStateOf(false) }
+    var showPostReturnDialog by remember { mutableStateOf(false) }
+    var returnOrigin by remember { mutableStateOf("الدار البيضاء") }
+    var returnDest by remember { mutableStateOf("أكادير / سوس ماسة") }
+    var returnFeeInput by remember { mutableStateOf("850") }
+    var returnCargoHint by remember { mutableStateOf("شاحنة مبردة فارغة في طريق العودة") }
     var pendingAcceptJob by remember { mutableStateOf<TransporterJob?>(null) }
 
     val openTasks = remember(jobs) {
@@ -64,6 +77,7 @@ fun TransporterRequestsScreen(
             val quickMatch = when (selectedQuickChip) {
                 "سوس ماسة" -> task.originTitleAr.contains("سوس") || task.originTitleAr.contains("أولاد") || task.originTitleAr.contains("أكادير")
                 "مبردة" -> task.requiresCooling
+                "عودة فارغة" -> task.isReturnTrip
                 "أجرة +1,000 د.م" -> task.feeMad >= 1000.0
                 else -> true
             }
@@ -81,6 +95,64 @@ fun TransporterRequestsScreen(
             }
             quickMatch && regionMatch && cargoMatch && task.feeMad >= minFee
         }
+    }
+
+    if (showPostReturnDialog) {
+        AlertDialog(
+            onDismissRequest = { showPostReturnDialog = false },
+            containerColor = cs.surfaceContainerLowest,
+            title = { Text("نشر رحلة عودة فارغة (Retour à vide)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = returnOrigin,
+                        onValueChange = { returnOrigin = it },
+                        label = { Text("نقطة الانطلاق") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("return_trip_origin_input"),
+                    )
+                    OutlinedTextField(
+                        value = returnDest,
+                        onValueChange = { returnDest = it },
+                        label = { Text("وجهة العودة") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = returnFeeInput,
+                        onValueChange = { returnFeeInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("سعر مخفض (درهم)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = returnCargoHint,
+                        onValueChange = { returnCargoHint = it },
+                        label = { Text("ملاحظة عن الشاحنة / الحمولة المتاحة") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val fee = returnFeeInput.toDoubleOrNull()?.coerceAtLeast(100.0) ?: 850.0
+                        onPostReturnTrip(returnOrigin.ifBlank { "الدار البيضاء" }, returnDest.ifBlank { "أكادير" }, fee, returnCargoHint)
+                        showPostReturnDialog = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("return_trip_submit_button"),
+                ) {
+                    Text("نشر الرحلة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPostReturnDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("إلغاء")
+                }
+            },
+        )
     }
 
     if (showFilterModal) {
@@ -302,7 +374,16 @@ fun TransporterRequestsScreen(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("الكل", "سوس ماسة", "مبردة", "أجرة +1,000 د.م").forEach { chip ->
+                    OutlinedButton(
+                        onClick = { showPostReturnDialog = true },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("open_post_return_trip_button"),
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("نشر عودة فارغة", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+                    listOf("الكل", "عودة فارغة", "سوس ماسة", "مبردة", "أجرة +1,000 د.م").forEach { chip ->
                         val selected = selectedQuickChip == chip
                         Surface(
                             modifier = Modifier
@@ -445,12 +526,12 @@ private fun OpenTransportTaskCard(
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (isDark) cs.primaryContainer.copy(alpha = 0.55f) else PrimarySoft,
+                        color = if (task.isReturnTrip) SecondaryContainerAmber.copy(alpha = 0.25f) else if (isDark) cs.primaryContainer.copy(alpha = 0.55f) else PrimarySoft,
                     ) {
                         Text(
-                            text = "OPEN",
+                            text = if (task.isReturnTrip) "عودة فارغة • Retour" else "OPEN",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                            color = if (task.isReturnTrip) OnWarningSoft else if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         )
                     }
@@ -803,12 +884,28 @@ fun TransporterLiveMapScreen(
     isOffline: Boolean,
     isDark: Boolean,
     onSyncLiveGps: (String) -> Unit,
+    onBroadcastDeviceCoordinates: (jobId: String, lat: Double, lng: Double) -> Unit = { _, _, _ -> },
     onOpenGoogleMaps: (TransporterJob) -> Unit,
     onOpenWaze: (TransporterJob) -> Unit,
     onCallWarehouse: (TransporterJob) -> Unit,
     onOpenExecution: (TransporterJob) -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            val coords = getLastKnownCoarseCoordinates(context)
+            if (coords != null) {
+                onBroadcastDeviceCoordinates(trip.id, coords.first, coords.second)
+            } else {
+                onSyncLiveGps(trip.id)
+            }
+        } else {
+            onSyncLiveGps(trip.id)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -877,43 +974,103 @@ fun TransporterLiveMapScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("حرارة المبرد", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            Text(trip.coolerTempActual, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = cs.primary)
+                            Text(
+                                text = if (trip.coolerTempAlert) "⚠ ${trip.coolerTempActual} (تحذير!)" else trip.coolerTempActual,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (trip.coolerTempAlert) ErrorRed else cs.primary,
+                            )
+                        }
+                    }
+                    if (trip.coolerTempAlert) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ErrorContainerLight,
+                            modifier = Modifier.fillMaxWidth().testTag("cooler_temp_alert_banner"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ErrorRed, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "تنبيه: ارتفعت حرارة المبرد عن النطاق الموصى به (${trip.coolingTempLabel}). يرجى الفحص فوراً لحماية الحمولة.",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = OnErrorContainerDark,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Supabase GPS Sharing Status Banner
+        // Supabase GPS Sharing Status Banner + Real Coarse Location Button
         item {
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSyncLiveGps(trip.id) },
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = if (isDark) cs.primaryContainer.copy(alpha = 0.55f) else PrimarySoft,
             ) {
-                Row(
+                Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        Icons.Rounded.Sensors,
-                        contentDescription = null,
-                        tint = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "مشاركة الموقع الحي (Supabase Realtime)",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSyncLiveGps(trip.id) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Sensors,
+                            contentDescription = null,
+                            tint = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                         )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "مشاركة الموقع الحي (Supabase Realtime)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                            )
+                            Text(
+                                text = "التاجر والفلاح يتابعان مسارك لحظة بلحظة • اضغط لتحديث الخطوة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = (if (isDark) cs.onPrimaryContainer else PrimaryHarvest).copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                val coords = getLastKnownCoarseCoordinates(context)
+                                if (coords != null) {
+                                    onBroadcastDeviceCoordinates(trip.id, coords.first, coords.second)
+                                } else {
+                                    onSyncLiveGps(trip.id)
+                                }
+                            } else {
+                                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            }
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("broadcast_real_gps_button"),
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "التاجر والفلاح يتابعان مسارك لحظة بلحظة • اضغط لتحديث الإحداثيات",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = (if (isDark) cs.onPrimaryContainer else PrimaryHarvest).copy(alpha = 0.85f),
+                            text = "بث موقعي الحقيقي (GPS تقريبي)",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         )
                     }
                 }
@@ -979,6 +1136,8 @@ fun TransporterTaskDetailsScreen(
     task: TransporterJob,
     onBack: () -> Unit,
     onCallFarmer: (TransporterJob) -> Unit,
+    onWhatsAppFarmer: (TransporterJob) -> Unit = {},
+    onExportWaybill: (TransporterJob) -> Unit = {},
     onAcceptTask: (String) -> Unit,
     onOpenExecution: (TransporterJob) -> Unit,
 ) {
@@ -1246,6 +1405,32 @@ fun TransporterTaskDetailsScreen(
                                 ) {
                                     Text("متابعة التنفيذ", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                                 }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onWhatsAppFarmer(task) },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, cs.onPrimaryContainer.copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("task_whatsapp_farmer_button"),
+                            ) {
+                                Icon(Icons.Rounded.Chat, contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("واتساب الفلاح", color = cs.onPrimaryContainer, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                            OutlinedButton(
+                                onClick = { onExportWaybill(task) },
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, cs.onPrimaryContainer.copy(alpha = 0.45f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("task_export_waybill_button"),
+                            ) {
+                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("وصل الشحن PDF", color = cs.onPrimaryContainer, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }

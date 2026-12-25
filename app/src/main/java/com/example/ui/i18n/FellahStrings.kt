@@ -60,6 +60,14 @@ data class FellahStrings(
     val back: String,
     val notifications: String,
     val profileTitle: String,
+    val wholesalePricesTitle: String,
+    val coldStorageTitle: String,
+    val disputesTitle: String,
+    val legalCndpTitle: String,
+    val voiceNoteLabel: String,
+    val phoneOtpTab: String,
+    val backhaulReturnTrip: String,
+    val b2bPaymentTerms: String,
 )
 
 val ArabicStrings = FellahStrings(
@@ -118,6 +126,14 @@ val ArabicStrings = FellahStrings(
     back = "رجوع",
     notifications = "الإشعارات",
     profileTitle = "حسابي",
+    wholesalePricesTitle = "أسعار أسواق الجملة اليومية",
+    coldStorageTitle = "التبريد والتلفيف (Frigo)",
+    disputesTitle = "إدارة النزاعات والضمان",
+    legalCndpTitle = "الخصوصية والقانون 09-08",
+    voiceNoteLabel = "رسالة صوتية",
+    phoneOtpTab = "الهاتف (OTP)",
+    backhaulReturnTrip = "عودة فارغة",
+    b2bPaymentTerms = "أجل تجاري B2B بدون فوائد",
 )
 
 val FrenchStrings = FellahStrings(
@@ -176,6 +192,14 @@ val FrenchStrings = FellahStrings(
     back = "Retour",
     notifications = "Notifications",
     profileTitle = "Compte",
+    wholesalePricesTitle = "Prix marchés de gros",
+    coldStorageTitle = "Chambres froides (Frigo)",
+    disputesTitle = "Litiges & séquestre",
+    legalCndpTitle = "Confidentialité & Loi 09-08",
+    voiceNoteLabel = "Note vocale",
+    phoneOtpTab = "Téléphone (OTP)",
+    backhaulReturnTrip = "Retour à vide",
+    b2bPaymentTerms = "Délai facture B2B sans intérêt",
 )
 
 val TamazightStrings = FellahStrings(
@@ -234,6 +258,14 @@ val TamazightStrings = FellahStrings(
     back = "ⵓⵖⴰⵍ",
     notifications = "ⵉⵍⵖⴰⵏ",
     profileTitle = "ⴰⵎⵉⴹⴰⵏ",
+    wholesalePricesTitle = "ⴰⵜⵉⴳⵏ ⵏ ⵓⴳⴰⴷⴰⵣ",
+    coldStorageTitle = "ⴰⵙⵎⵎⵉⴹ (Frigo)",
+    disputesTitle = "ⵉⵎⵏⵖⵉⵡⵏ ⴷ ⵓⴹⵎⴰⵏ",
+    legalCndpTitle = "ⵜⴰⵙⵔⵜⵉⵜ 09-08 CNDP",
+    voiceNoteLabel = "ⵜⴰⴱⵔⴰⵜ ⵏ ⵉⵎⵙⵍⵉ",
+    phoneOtpTab = "ⵜⵉⵍⵉⴼⵓⵏ (OTP)",
+    backhaulReturnTrip = "ⵓⵖⴰⵍ ⵢⵓⵔⴰⵏ",
+    b2bPaymentTerms = "ⴰⵣⵎⵣ B2B ⴱⵍⴰ ⵜⵉⵎⵔⵏⵉⵡⵜ",
 )
 
 fun stringsForLanguage(language: String): FellahStrings = when {

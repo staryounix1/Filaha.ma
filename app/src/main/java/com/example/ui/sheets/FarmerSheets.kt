@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -273,7 +274,7 @@ fun WalletWithdrawSheet(
     availableBalanceMad: Double,
     initialTab: WithdrawStateTab,
     onDismiss: () -> Unit,
-    onConfirmWithdraw: (amountMad: Double) -> Unit,
+    onConfirmWithdraw: (amountMad: Double, methodLabel: String, destinationRef: String) -> Unit,
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(if (initialTab == WithdrawStateTab.SUCCESS) WithdrawStateTab.FORM else initialTab) }
     var submittedRef by remember { mutableStateOf("") }
@@ -287,6 +288,7 @@ fun WalletWithdrawSheet(
         )
     }
     var selectedMethod by remember { mutableStateOf("تحويل بنكي (RIB)") }
+    var destinationInput by remember { mutableStateOf("007 780 0004512000308841 22") }
 
     val parsedAmount = amountInput.toDoubleOrNull() ?: 0.0
 
@@ -385,9 +387,13 @@ fun WalletWithdrawSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Text("طريقة الاستلام", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("تحويل بنكي (RIB)" to Icons.Rounded.AccountBalance, "كاش بلوس" to Icons.Rounded.Storefront).forEach { (method, icon) ->
+            Text("طريقة الاستلام (بنك أو وكالة تحويل)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "تحويل بنكي (RIB)" to Icons.Rounded.AccountBalance,
+                    "كاش بلوس (CashPlus)" to Icons.Rounded.Storefront,
+                    "وفاكاش (WafaCash)" to Icons.Rounded.LocalAtm,
+                ).forEach { (method, icon) ->
                     val picked = selectedMethod == method
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -398,25 +404,50 @@ fun WalletWithdrawSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 68.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { selectedMethod = method },
+                            .clickable {
+                                selectedMethod = method
+                                destinationInput = if (method.contains("RIB")) {
+                                    "007 780 0004512000308841 22"
+                                } else {
+                                    "CIN: J449120"
+                                }
+                            }
+                            .testTag("withdraw_method_${method.hashCode()}"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(icon, contentDescription = null, tint = if (picked) PrimaryHarvest else TextSecondarySheet, modifier = Modifier.size(22.dp))
+                            Icon(icon, contentDescription = null, tint = if (picked) PrimaryHarvest else TextSecondarySheet, modifier = Modifier.size(20.dp))
                             Text(
                                 text = method,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (picked) PrimaryHarvest else TextPrimarySheet,
                                 textAlign = TextAlign.Center,
+                                maxLines = 2,
                             )
                         }
                     }
                 }
             }
+
+            OutlinedTextField(
+                value = destinationInput,
+                onValueChange = { destinationInput = it },
+                label = {
+                    Text(
+                        if (selectedMethod.contains("RIB")) "رقم الحساب البنكي (RIB)"
+                        else "رقم البطاقة الوطنية (CIN) لاستلام الكود"
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = fellahSheetFieldColors(),
+                modifier = Modifier.fillMaxWidth().testTag("withdraw_destination_input"),
+            )
 
             FellahSheetPrimaryButton(
                 text = "تأكيد طلب السحب",
@@ -427,7 +458,7 @@ fun WalletWithdrawSheet(
                         parsedAmount < 100.0 -> activeTab = WithdrawStateTab.MINIMUM
                         else -> {
                             submittedRef = "#WD-${System.currentTimeMillis() % 100000}"
-                            onConfirmWithdraw(parsedAmount)
+                            onConfirmWithdraw(parsedAmount, selectedMethod, destinationInput.trim())
                             activeTab = WithdrawStateTab.SUCCESS
                         }
                     }

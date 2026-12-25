@@ -1,18 +1,24 @@
 package com.example.util
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.location.LocationManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.model.FellahOrder
 import com.example.state.formatMad
@@ -32,6 +38,44 @@ fun openPhoneDialer(context: Context, phoneNumber: String): Boolean {
         true
     } catch (_: Exception) {
         false
+    }
+}
+
+fun formatMoroccanWhatsAppNumber(phoneNumber: String): String {
+    val digits = phoneNumber.filter { it.isDigit() }
+    return when {
+        digits.startsWith("212") -> digits
+        digits.startsWith("0") && digits.length >= 10 -> "212" + digits.drop(1)
+        digits.length == 9 -> "212$digits"
+        else -> digits
+    }
+}
+
+fun openWhatsAppChat(
+    context: Context,
+    phoneNumber: String,
+    prefilledMessage: String,
+): Boolean {
+    return try {
+        val waDigits = formatMoroccanWhatsAppNumber(phoneNumber)
+        if (waDigits.length < 8) return false
+        val encodedMsg = Uri.encode(prefilledMessage)
+        val uri = Uri.parse("https://wa.me/$waDigits?text=$encodedMsg")
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
+fun playNotificationSoundCue(enabled: Boolean) {
+    if (!enabled) return
+    runCatching {
+        val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
+        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
     }
 }
 
@@ -365,6 +409,109 @@ fun shareOrderInvoiceText(context: Context, order: FellahOrder) {
     })
 }
 
+fun exportDeliveryWaybillPdf(
+    context: Context,
+    referenceId: String,
+    titleAr: String,
+    partyName: String,
+    originAr: String,
+    destAr: String,
+    cargoSummary: String,
+    weightLabel: String,
+    amountMad: Double,
+    deliveryPin: String? = null,
+): File? {
+    return try {
+        val dir = ensureExportsDir(context)
+        val safeId = referenceId.replace(Regex("[^A-Za-z0-9_-]"), "").ifBlank { "waybill" }
+        val outFile = File(dir, "waybill_$safeId.pdf")
+
+        val document = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = document.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val headerPaint = Paint().apply {
+            color = Color.rgb(14, 110, 43)
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(0f, 0f, 595f, 116f, headerPaint)
+
+        val whiteTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 23f
+            isFakeBoldText = true
+        }
+        val whiteSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(220, 252, 231)
+            textSize = 13f
+        }
+        canvas.drawText("Fellah Market — Bon de Livraison / Waybill", 36f, 52f, whiteTitle)
+        canvas.drawText("Ref: $referenceId   |   $titleAr", 36f, 82f, whiteSub)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(63, 73, 62)
+            textSize = 12f
+        }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(24, 28, 27)
+            textSize = 13f
+            isFakeBoldText = true
+        }
+        val linePaint = Paint().apply {
+            color = Color.rgb(200, 215, 202)
+            strokeWidth = 1f
+        }
+
+        var y = 156f
+        canvas.drawText("Party / Partner:", 36f, y, labelPaint)
+        canvas.drawText(partyName, 180f, y, valuePaint)
+        y += 28f
+        canvas.drawText("Origin / Pickup:", 36f, y, labelPaint)
+        canvas.drawText(originAr, 180f, y, valuePaint)
+        y += 28f
+        canvas.drawText("Destination:", 36f, y, labelPaint)
+        canvas.drawText(destAr, 180f, y, valuePaint)
+        y += 28f
+        canvas.drawText("Weight / Volume:", 36f, y, labelPaint)
+        canvas.drawText(weightLabel, 180f, y, valuePaint)
+        y += 26f
+        canvas.drawLine(36f, y, 559f, y, linePaint)
+        y += 28f
+
+        canvas.drawText("Cargo Description:", 36f, y, labelPaint)
+        y += 24f
+        canvas.drawText(cargoSummary, 36f, y, valuePaint)
+        y += 32f
+        canvas.drawLine(36f, y, 559f, y, linePaint)
+        y += 30f
+
+        val totalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(14, 110, 43)
+            textSize = 16f
+            isFakeBoldText = true
+        }
+        canvas.drawText("Total / Freight Value:", 36f, y, valuePaint)
+        canvas.drawText(String.format(Locale.US, "%.2f MAD", amountMad), 220f, y, totalPaint)
+        y += 34f
+        if (!deliveryPin.isNullOrBlank()) {
+            canvas.drawText("POD Verification PIN:", 36f, y, valuePaint)
+            canvas.drawText(deliveryPin, 220f, y, totalPaint)
+            y += 34f
+        }
+        canvas.drawText("Fellah Market Logistics • Verified Agricultural Transport", 36f, y + 40f, labelPaint)
+
+        document.finishPage(page)
+        FileOutputStream(outFile).use { document.writeTo(it) }
+        document.close()
+
+        shareExportFile(context, outFile, "application/pdf", "مشاركة وصل الشحن PDF")
+        outFile
+    } catch (_: Exception) {
+        null
+    }
+}
+
 fun openExternalNavigationMap(
     context: Context,
     destLat: Double,
@@ -474,6 +621,33 @@ fun exportTransporterReportCsv(
         outFile.writeText(sb.toString(), Charsets.UTF_8)
         shareExportFile(context, outFile, "text/csv", "مشاركة تقرير الأداء CSV")
         outFile
+    } catch (_: Exception) {
+        null
+    }
+}
+
+fun getLastKnownCoarseCoordinates(context: Context): Pair<Double, Double>? {
+    val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) return null
+
+    return try {
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        val best = providers
+            .mapNotNull { provider ->
+                try {
+                    if (manager.isProviderEnabled(provider)) manager.getLastKnownLocation(provider) else null
+                } catch (_: SecurityException) {
+                    null
+                }
+            }
+            .maxByOrNull { it.time }
+        best?.let { it.latitude to it.longitude }
+    } catch (_: SecurityException) {
+        null
     } catch (_: Exception) {
         null
     }

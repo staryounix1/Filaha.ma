@@ -579,6 +579,7 @@ fun FarmerCropsScreen(
     products: List<Product>,
     currentUserId: String?,
     onAddCrop: () -> Unit,
+    onDuplicateCrop: (Product) -> Unit = {},
     onOpenCropModal: (Product, FarmerCropTab) -> Unit,
     onTogglePause: (String) -> Unit,
     onDeleteCrop: (String) -> Unit,
@@ -748,6 +749,7 @@ fun FarmerCropsScreen(
                         onEditPrice = { onOpenCropModal(crop, FarmerCropTab.PRICE) },
                         onPromote = { onOpenCropModal(crop, FarmerCropTab.PROMOTE) },
                         onDetails = { onOpenCropModal(crop, FarmerCropTab.DETAILS) },
+                        onDuplicate = { onDuplicateCrop(crop) },
                         onPauseOrDelete = {
                             if (crop.stockKg <= 20) pendingDelete = crop else onTogglePause(crop.id)
                         },
@@ -814,6 +816,7 @@ private fun FarmerCropManageCard(
     onEditPrice: () -> Unit,
     onPromote: () -> Unit,
     onDetails: () -> Unit,
+    onDuplicate: () -> Unit,
     onPauseOrDelete: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -955,6 +958,19 @@ private fun FarmerCropManageCard(
                     onClick = onPauseOrDelete,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            OutlinedButton(
+                onClick = onDuplicate,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("crop_duplicate_${crop.id}"),
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("نسخ وإعادة نشر بضغطة واحدة", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
             }
         }
     }

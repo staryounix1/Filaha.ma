@@ -58,10 +58,16 @@ private val cropUnits = listOf(
 )
 
 private val qualityGrades = listOf(
-    "ممتاز (Calibre A)",
-    "جيد (Calibre B)",
+    "ممتاز — البروميان (Calibre A)",
+    "جيد جداً — الدوزيام (Calibre B)",
     "بيو / عضوي",
-    "بلدي تقليدي",
+    "عادي / غير مفروز (توت فنان)",
+)
+
+private val harvestReadinessOptions = listOf(
+    "جاهز للجني فوراً",
+    "على الشجر (جني عند الطلب)",
+    "مخزّن مبرّد",
 )
 
 private val deliveryOptions = listOf(
@@ -396,6 +402,8 @@ fun AddCropWizardScreen(
     var hasOnssa by remember { mutableStateOf(initialDraft.hasOnssa) }
     var onssaNumber by remember { mutableStateOf(initialDraft.onssaCertNumber) }
     var onssaCertUri by remember { mutableStateOf(initialDraft.onssaCertUri) }
+    var harvestReadiness by remember { mutableStateOf(initialDraft.harvestReadiness.ifBlank { harvestReadinessOptions.first() }) }
+    var allowGroupTransport by remember { mutableStateOf(initialDraft.allowGroupTransport) }
     var imageUris by remember {
         mutableStateOf(
             if (initialDraft.imageUris.isNotEmpty()) initialDraft.imageUris
@@ -423,13 +431,15 @@ fun AddCropWizardScreen(
         descriptionAr = description.trim(),
         imageUri = imageUris.firstOrNull(),
         imageUris = imageUris,
+        harvestReadiness = harvestReadiness,
+        allowGroupTransport = allowGroupTransport,
     )
 
     // Auto-save draft locally whenever key fields change
     LaunchedEffect(
         cropName, description, selectedCategory, priceText, wholesalePriceText, quantityText,
         minOrderText, selectedUnit, selectedQuality, harvestDate, region, deliveryOption,
-        hasOnssa, onssaNumber, onssaCertUri, imageUris,
+        hasOnssa, onssaNumber, onssaCertUri, imageUris, harvestReadiness, allowGroupTransport,
     ) {
         onDraftChanged(buildCurrentDraft())
     }
@@ -796,6 +806,29 @@ fun AddCropWizardScreen(
                                 )
                             }
 
+                            Text("تعبئة سريعة (وحدات السوق المغربي)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            val presets = listOf(
+                                Triple("صندوق 20 كغ", "صندوق (قاصة)", "20"),
+                                Triple("خنشة 50 كغ", "خنشة 50 كغ", "50"),
+                                Triple("250 كغ", "كغ", "250"),
+                                Triple("500 كغ", "كغ", "500"),
+                                Triple("1 طن", "طن", "1"),
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                presets.forEachIndexed { idx, (label, unit, qty) ->
+                                    FilterChip(
+                                        selected = selectedUnit == unit && quantityText == qty,
+                                        onClick = {
+                                            selectedUnit = unit
+                                            quantityText = qty
+                                            stepError = null
+                                        },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("crop_qty_preset_$idx"),
+                                    )
+                                }
+                            }
+
                             HorizontalDivider(color = CardBorderSage)
                             Text("الجودة / العيار", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -804,6 +837,17 @@ fun AddCropWizardScreen(
                                         selected = selectedQuality == grade,
                                         onClick = { selectedQuality = grade },
                                         label = { Text(grade, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+
+                            Text("جاهزية المحصول", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                harvestReadinessOptions.forEach { opt ->
+                                    FilterChip(
+                                        selected = harvestReadiness == opt,
+                                        onClick = { harvestReadiness = opt },
+                                        label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
                                     )
                                 }
                             }
@@ -873,6 +917,22 @@ fun AddCropWizardScreen(
                                         label = { Text(opt, style = MaterialTheme.typography.labelSmall) },
                                     )
                                 }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("دعم تجميع الشاحنة (شاحنة مشتركة)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                    Text("للفلاحين الصغار: دمج الحمولة مع ضيعات مجاورة لتقليل تكلفة النقل", style = MaterialTheme.typography.labelSmall, color = OutlineSage)
+                                }
+                                Switch(
+                                    checked = allowGroupTransport,
+                                    onCheckedChange = { allowGroupTransport = it },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = FarmGreenAction),
+                                )
                             }
 
                             HorizontalDivider(color = CardBorderSage)

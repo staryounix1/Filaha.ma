@@ -225,6 +225,89 @@ class SupabaseClient(
         }
     }
 
+    suspend fun sendPhoneOtp(phone: String): SupabaseResult<Unit> = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured) return@withContext SupabaseResult.NotConfigured
+        val cleanPhone = phone.trim().replace(" ", "")
+        if (cleanPhone.length < 9) {
+            return@withContext SupabaseResult.Error("يرجى إدخال رقم هاتف مغربي صحيح (+212...)")
+        }
+        val url = buildUrl("/auth/v1/otp")
+            ?: return@withContext SupabaseResult.Error("رابط Supabase غير صالح")
+        val payload = JSONObject().apply {
+            put("phone", cleanPhone)
+            put("create_user", true)
+        }
+        val req = Request.Builder()
+            .url(url)
+            .applySupabaseHeaders(useUserToken = false)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    return@withContext SupabaseResult.Error(parseErrorMessage(text, res.code), res.code)
+                }
+                SupabaseResult.Success(Unit)
+            }
+        } catch (e: Exception) {
+            SupabaseResult.Error(e.message ?: "تعذر إرسال رمز التحقق SMS")
+        }
+    }
+
+    suspend fun verifyPhoneOtp(
+        phone: String,
+        token: String,
+        role: String = "BUYER",
+        fullName: String = "",
+    ): SupabaseResult<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured) return@withContext SupabaseResult.NotConfigured
+        val cleanPhone = phone.trim().replace(" ", "")
+        val cleanToken = token.trim()
+        if (cleanToken.length < 4) {
+            return@withContext SupabaseResult.Error("يرجى إدخال رمز التحقق المكون من 6 أرقام")
+        }
+        val url = buildUrl("/auth/v1/verify")
+            ?: return@withContext SupabaseResult.Error("رابط Supabase غير صالح")
+        val payload = JSONObject().apply {
+            put("phone", cleanPhone)
+            put("token", cleanToken)
+            put("type", "sms")
+        }
+        val req = Request.Builder()
+            .url(url)
+            .applySupabaseHeaders(useUserToken = false)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    return@withContext SupabaseResult.Error(parseErrorMessage(text, res.code), res.code)
+                }
+                val json = JSONObject(text)
+                val accessToken = json.optString("access_token")
+                val userObj = json.optJSONObject("user") ?: JSONObject()
+                val userId = userObj.optString("id")
+                val meta = userObj.optJSONObject("user_metadata")
+                if (accessToken.isBlank() || userId.isBlank()) {
+                    return@withContext SupabaseResult.Error("رمز التحقق غير صحيح أو منتهي الصلاحية")
+                }
+                val active = SupabaseSession(
+                    accessToken = accessToken,
+                    userId = userId,
+                    email = userObj.optString("email").ifBlank { cleanPhone },
+                    fullName = meta?.optString("full_name").orEmpty().ifBlank { fullName.trim() },
+                    role = meta?.optString("role").orEmpty().ifBlank { role },
+                )
+                session = active
+                SupabaseResult.Success(active)
+            }
+        } catch (e: Exception) {
+            SupabaseResult.Error(e.message ?: "تعذر التحقق من رمز OTP")
+        }
+    }
+
     // ------------------------------------------------------------------------
     // PostgREST Generic Helpers
     // ------------------------------------------------------------------------
@@ -331,6 +414,31 @@ class SupabaseClient(
             }
         } catch (e: Exception) {
             SupabaseResult.Error(e.message ?: "تعذر حذف البيانات")
+        }
+    }
+
+    suspend fun rpc(
+        functionName: String,
+        params: JSONObject = JSONObject(),
+    ): SupabaseResult<String> = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured) return@withContext SupabaseResult.NotConfigured
+        val url = buildUrl("/rest/v1/rpc/$functionName")
+            ?: return@withContext SupabaseResult.Error("رابط الدالة السحابية غير صالح")
+        val req = Request.Builder()
+            .url(url)
+            .applySupabaseHeaders(useUserToken = true)
+            .post(params.toString().toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    return@withContext SupabaseResult.Error(parseErrorMessage(text, res.code), res.code)
+                }
+                SupabaseResult.Success(text)
+            }
+        } catch (e: Exception) {
+            SupabaseResult.Error(e.message ?: "تعذر تنفيذ العملية السحابية")
         }
     }
 

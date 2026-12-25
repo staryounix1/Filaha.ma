@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -30,8 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.FarmerOrderStage
 import com.example.model.IncomingOrder
+import com.example.model.VerificationStatus
 import com.example.model.WalletTransaction
 import com.example.ui.theme.*
+import com.example.util.FellahSystemNotifier
+import com.example.util.MoroccanLogisticsCalculator
 import com.example.util.rememberUriImageBitmap
 import java.util.Locale
 
@@ -51,10 +57,14 @@ private enum class IncomingOrdersTab(val label: String) {
 @Composable
 fun FarmerIncomingOrdersScreen(
     orders: List<IncomingOrder>,
+    farmerRegion: String = "جهة سوس ماسة - تارودانت",
     onAcceptOrder: (String) -> Unit,
     onRejectOrder: (String, String) -> Unit,
-    onRequestTransport: (IncomingOrder, Double) -> Unit,
+    onRequestTransport: (IncomingOrder, Double, Boolean) -> Unit,
     onTrackShipment: (IncomingOrder) -> Unit,
+    onUpdateOrderWeight: (orderId: String, actualWeightKg: Int, cratesCount: Int) -> Unit = { _, _, _ -> },
+    onWhatsAppTrader: (IncomingOrder) -> Unit = {},
+    onExportOrderPdf: (IncomingOrder) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
@@ -63,6 +73,10 @@ fun FarmerIncomingOrdersScreen(
     var rejectReason by remember { mutableStateOf("") }
     var transportOrder by remember { mutableStateOf<IncomingOrder?>(null) }
     var transportFeeInput by remember { mutableStateOf("250") }
+    var consolidatedLoad by remember { mutableStateOf(false) }
+    var weighingOrder by remember { mutableStateOf<IncomingOrder?>(null) }
+    var actualWeightInput by remember { mutableStateOf("") }
+    var cratesCountInput by remember { mutableStateOf("") }
 
     val newCount = remember(orders) { orders.count { it.stage == FarmerOrderStage.NEW } }
     val prepCount = remember(orders) { orders.count { it.stage == FarmerOrderStage.PREPARING } }
@@ -112,33 +126,139 @@ fun FarmerIncomingOrdersScreen(
         )
     }
 
-    if (transportOrder != null) {
-        val target = transportOrder!!
+    if (weighingOrder != null) {
+        val target = weighingOrder!!
         AlertDialog(
-            onDismissRequest = { transportOrder = null },
-            title = { Text("طلب سائق نقل", fontWeight = FontWeight.Bold) },
+            onDismissRequest = { weighingOrder = null },
+            title = { Text("وزن الميزان (الباسكول) والصناديق", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${target.cargoSummaryText()}\nالوجهة: ${target.locationAr}",
+                        text = "أدخل الوزن الصافي الفعلي بعد الجني وعدد الصناديق (الكاجوات) لطلبية ${target.id}:",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = transportFeeInput,
-                        onValueChange = { transportFeeInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("ميزانية النقل المقترحة (درهم)") },
+                        value = actualWeightInput,
+                        onValueChange = { actualWeightInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("الوزن الصافي الفعلي (كغ)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("farmer_actual_weight_input"),
+                    )
+                    OutlinedTextField(
+                        value = cratesCountInput,
+                        onValueChange = { cratesCountInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("عدد الصناديق (الكاجوات)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("farmer_crates_count_input"),
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val fee = transportFeeInput.toDoubleOrNull() ?: 250.0
-                        onRequestTransport(target, fee)
+                        val w = actualWeightInput.toIntOrNull()?.coerceAtLeast(1) ?: target.estimatedWeightKg
+                        val c = cratesCountInput.toIntOrNull()?.coerceAtLeast(0) ?: target.cratesCount
+                        onUpdateOrderWeight(target.id, w, c)
+                        weighingOrder = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("farmer_confirm_weight_btn"),
+                ) {
+                    Text("حفظ الوزن والصناديق")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { weighingOrder = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("إلغاء")
+                }
+            },
+        )
+    }
+
+    if (transportOrder != null) {
+        val target = transportOrder!!
+        val weightToUse = target.actualWeightKg ?: target.estimatedWeightKg
+        val estimate = remember(target.id, farmerRegion, weightToUse) {
+            MoroccanLogisticsCalculator.estimateMoroccanFreight(
+                originText = farmerRegion,
+                destText = target.locationAr,
+                weightKg = weightToUse,
+                requiresCooling = true,
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { transportOrder = null },
+            title = { Text("طلب سائق نقل", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "${target.cargoSummaryText()}\nالوزن المعتمد: $weightToUse كغ (${target.cratesCount} صندوق)\nالوجهة: ${target.locationAr}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isDark) cs.primaryContainer.copy(alpha = 0.45f) else PrimarySoft,
+                        modifier = Modifier.fillMaxWidth().testTag("freight_estimator_card"),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "تقدير تلقائي للمسافة",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                                )
+                                Text(
+                                    text = "${estimate.distanceKm} كم • ${estimate.etaLabelAr}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                                )
+                            }
+                            Text(
+                                text = estimate.breakdownAr,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isDark) cs.onPrimaryContainer.copy(alpha = 0.85f) else PrimaryHarvest.copy(alpha = 0.85f),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = transportFeeInput,
+                        onValueChange = { transportFeeInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("ميزانية النقل المقترحة (درهم)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("transport_fee_input"),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { consolidatedLoad = !consolidatedLoad },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("تجميع الحمولة في شاحنة مشتركة", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            Text("لتقليل كلفة النقل مع فلاحين بالمنطقة", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = consolidatedLoad,
+                            onCheckedChange = { consolidatedLoad = it },
+                            modifier = Modifier.testTag("consolidated_load_switch"),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val fee = transportFeeInput.toDoubleOrNull() ?: estimate.suggestedFeeMad
+                        onRequestTransport(target, fee, consolidatedLoad)
                         transportOrder = null
                         selectedTab = IncomingOrdersTab.SHIPPING
                     },
@@ -222,8 +342,26 @@ fun FarmerIncomingOrdersScreen(
                     isDark = isDark,
                     onAccept = { onAcceptOrder(order.id) },
                     onReject = { rejectingOrder = order },
-                    onRequestTransport = { transportOrder = order },
+                    onRequestTransport = {
+                        val w = order.actualWeightKg ?: order.estimatedWeightKg
+                        val est = MoroccanLogisticsCalculator.estimateMoroccanFreight(
+                            originText = farmerRegion,
+                            destText = order.locationAr,
+                            weightKg = w,
+                            requiresCooling = true,
+                        )
+                        transportFeeInput = est.suggestedFeeMad.toInt().toString()
+                        consolidatedLoad = order.isConsolidatedLoad
+                        transportOrder = order
+                    },
+                    onRecordWeight = {
+                        actualWeightInput = (order.actualWeightKg ?: order.estimatedWeightKg).toString()
+                        cratesCountInput = order.cratesCount.toString()
+                        weighingOrder = order
+                    },
                     onTrack = { onTrackShipment(order) },
+                    onWhatsAppTrader = { onWhatsAppTrader(order) },
+                    onExportPdf = { onExportOrderPdf(order) },
                 )
             }
         }
@@ -268,7 +406,10 @@ private fun IncomingOrderCard(
     onAccept: () -> Unit,
     onReject: () -> Unit,
     onRequestTransport: () -> Unit,
+    onRecordWeight: () -> Unit = {},
     onTrack: () -> Unit,
+    onWhatsAppTrader: () -> Unit = {},
+    onExportPdf: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val (pillBg, pillFg) = when (order.stage) {
@@ -384,20 +525,36 @@ private fun IncomingOrderCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            formatMadTwoDec(order.totalMad),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = cs.primary,
-                        )
-                        Button(
-                            onClick = onRequestTransport,
-                            shape = RoundedCornerShape(999.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("طلب سائق نقل", style = MaterialTheme.typography.labelLarge)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                formatMadTwoDec(order.totalMad),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = cs.primary,
+                            )
+                            Text(
+                                text = "الوزن: ${order.actualWeightKg ?: order.estimatedWeightKg} كغ • الصناديق: ${order.cratesCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = onRecordWeight,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("farmer_weigh_order_${order.id}"),
+                            ) {
+                                Text("الميزان", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                            }
+                            Button(
+                                onClick = onRequestTransport,
+                                shape = RoundedCornerShape(999.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = cs.primary),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Rounded.LocalShipping, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("طلب نقل", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -430,6 +587,30 @@ private fun IncomingOrderCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onWhatsAppTrader,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("farmer_order_whatsapp_${order.id}"),
+                ) {
+                    Icon(Icons.Rounded.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("واتساب التاجر", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                }
+                OutlinedButton(
+                    onClick = onExportPdf,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("farmer_order_pdf_${order.id}"),
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("وصل الشحن PDF", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -687,6 +868,13 @@ fun FarmerAccountScreen(
     selectedLanguage: String,
     darkModeEnabled: Boolean,
     instantNotifsEnabled: Boolean,
+    productionModeOnly: Boolean = false,
+    isAdminAccount: Boolean = false,
+    isRoleLocked: Boolean = false,
+    pendingApprovalsCount: Int = 0,
+    pendingMessagesCount: Int = 0,
+    verificationStatus: VerificationStatus = VerificationStatus.UNVERIFIED,
+    isSubmittingVerification: Boolean = false,
     supabaseConfigured: Boolean,
     supabaseSyncing: Boolean,
     supabaseStatusText: String,
@@ -694,13 +882,34 @@ fun FarmerAccountScreen(
     onLanguageSelected: (String) -> Unit,
     onDarkModeChange: (Boolean) -> Unit,
     onInstantNotifsChange: (Boolean) -> Unit,
+    onProductionModeChange: (Boolean) -> Unit = {},
+    onOpenAdminConsole: () -> Unit = {},
+    onSubmitVerification: (docTypeAr: String, docNumber: String, uri: String) -> Unit = { _, _, _ -> },
     onSyncSupabase: () -> Unit,
+    onOpenMessages: () -> Unit = {},
+    onOpenWholesalePrices: () -> Unit = {},
+    onOpenColdStorage: () -> Unit = {},
+    onOpenDisputes: () -> Unit = {},
+    onOpenLegalCndp: () -> Unit = {},
+    onOpenGroupBuy: () -> Unit = {},
+    onOpenContracts: () -> Unit = {},
+    onOpenMachinery: () -> Unit = {},
+    onOpenQrPassport: () -> Unit = {},
+    onOpenFlashAuctions: () -> Unit = {},
+    onOpenReferral: () -> Unit = {},
+    onOpenAnnualStatement: () -> Unit = {},
+    simpleVoiceModeEnabled: Boolean = false,
+    onSimpleVoiceModeChange: (Boolean) -> Unit = {},
     onOpenSupport: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = LocalIsDarkTheme.current
+    val context = LocalContext.current
     var showLangMenu by remember { mutableStateOf(false) }
+    var showVerifyDialog by remember { mutableStateOf(false) }
+    var docNumberInput by remember { mutableStateOf("MA-ONSSA-4491") }
+    var pickedDocUri by remember { mutableStateOf<String?>(null) }
     val avatarBitmap = rememberUriImageBitmap(avatarUri)
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -708,11 +917,66 @@ fun FarmerAccountScreen(
     ) { uri ->
         if (uri != null) onAvatarPicked(uri.toString())
     }
+    val docPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) pickedDocUri = uri.toString()
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onInstantNotifsChange(granted)
+    }
+
+    if (showVerifyDialog) {
+        AlertDialog(
+            onDismissRequest = { showVerifyDialog = false },
+            title = { Text("توثيق شهادة ONSSA للتعاونية", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = docNumberInput,
+                        onValueChange = { docNumberInput = it },
+                        label = { Text("رقم الاعتماد / السجل الفلاحي") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            docPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("farmer_pick_onssa_doc_btn"),
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (pickedDocUri != null) "تم اختيار صورة الوثيقة ✓" else "اختيار صورة الشهادة")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSubmitVerification("شهادة ONSSA للتعاونية", docNumberInput, pickedDocUri.orEmpty())
+                        showVerifyDialog = false
+                    },
+                    enabled = !isSubmittingVerification,
+                    modifier = Modifier.testTag("farmer_submit_onssa_btn"),
+                ) {
+                    Text(if (isSubmittingVerification) "جاري الرفع..." else "إرسال للمراجعة")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVerifyDialog = false }) { Text("إلغاء") }
+            },
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(cs.background),
+            .background(cs.background)
+            .testTag("farmer_account_screen"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -774,13 +1038,47 @@ fun FarmerAccountScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (isRoleLocked) {
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = cs.secondaryContainer,
+                                    modifier = Modifier.testTag("farmer_role_locked_badge"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = cs.onSecondaryContainer, modifier = Modifier.size(12.dp))
+                                        Text("دور الفلاح مقفول (وضع الإنتاج)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.onSecondaryContainer)
+                                    }
+                                }
+                            }
                         }
                     }
 
+                    val badgeBg = when (verificationStatus) {
+                        VerificationStatus.VERIFIED -> if (isDark) cs.primaryContainer.copy(alpha = 0.5f) else PrimarySoft
+                        VerificationStatus.PENDING -> WarningSoft
+                        VerificationStatus.REJECTED -> cs.errorContainer
+                        VerificationStatus.UNVERIFIED -> cs.surfaceContainerHigh
+                    }
+                    val badgeFg = when (verificationStatus) {
+                        VerificationStatus.VERIFIED -> if (isDark) cs.onPrimaryContainer else PrimaryHarvest
+                        VerificationStatus.PENDING -> OnWarningSoft
+                        VerificationStatus.REJECTED -> cs.onErrorContainer
+                        VerificationStatus.UNVERIFIED -> cs.onSurfaceVariant
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (isDark) cs.primaryContainer.copy(alpha = 0.5f) else PrimarySoft,
-                        modifier = Modifier.fillMaxWidth(),
+                        color = badgeBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = verificationStatus != VerificationStatus.VERIFIED) {
+                                showVerifyDialog = true
+                            }
+                            .testTag("farmer_onssa_status_card"),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -794,21 +1092,96 @@ fun FarmerAccountScreen(
                                 Icon(
                                     Icons.Rounded.VerifiedUser,
                                     contentDescription = null,
-                                    tint = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                                    tint = badgeFg,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
-                                    text = "حالة توثيق ONSSA: معتمد",
+                                    text = "توثيق ONSSA: ${verificationStatus.labelAr}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                                    color = badgeFg,
                                 )
                             }
+                            if (verificationStatus != VerificationStatus.VERIFIED) {
+                                Text(
+                                    text = "رفع وثيقة",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = badgeFg,
+                                )
+                            } else {
+                                Text(
+                                    text = "معتمد",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = badgeFg,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Prominent Direct Farmer Messaging & Chat Button
+        item {
+            Surface(
+                onClick = onOpenMessages,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .testTag("farmer_account_messages_button"),
+                shape = RoundedCornerShape(16.dp),
+                color = if (isDark) cs.primaryContainer else PrimarySoft,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Forum, contentDescription = null, tint = cs.onPrimary)
+                        }
+                        Column {
                             Text(
-                                text = "MA-4491",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                "المراسلات والدردشة المباشرة",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                             )
+                            Text(
+                                "التواصل مع التجار والناقلين وعروض الأسعار",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isDark) cs.onPrimaryContainer.copy(alpha = 0.85f) else cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (pendingMessagesCount > 0) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = cs.primary) {
+                                Text(
+                                    text = "$pendingMessagesCount",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Icon(
+                            Icons.Rounded.ChevronLeft,
+                            contentDescription = null,
+                            tint = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
+                        )
                     }
                 }
             }
@@ -911,8 +1284,46 @@ fun FarmerAccountScreen(
                         }
                         Switch(
                             checked = instantNotifsEnabled,
-                            onCheckedChange = onInstantNotifsChange,
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !FellahSystemNotifier.hasNotificationPermission(context)) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onInstantNotifsChange(enabled)
+                                }
+                            },
                             modifier = Modifier.testTag("farmer_notifs_switch"),
+                        )
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    // Production Mode Only Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = cs.primary)
+                            Text(
+                                "وضع الإنتاج (بيانات حية فقط)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Switch(
+                            checked = productionModeOnly,
+                            onCheckedChange = onProductionModeChange,
+                            modifier = Modifier.testTag("farmer_production_mode_switch"),
                         )
                     }
 
@@ -982,6 +1393,270 @@ fun FarmerAccountScreen(
                             Text("الدعم والمساعدة", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
                         }
                         Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenWholesalePrices() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_wholesale_prices_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Insights, contentDescription = null, tint = cs.primary)
+                            Text("أسعار أسواق الجملة اليومية", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenColdStorage() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_cold_storage_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = cs.primary)
+                            Text("محطات التبريد والتلفيف (Frigo)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenDisputes() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_disputes_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Gavel, contentDescription = null, tint = ErrorRed)
+                            Text("إدارة النزاعات وحماية الضمان", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenLegalCndp() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_legal_cndp_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.PrivacyTip, contentDescription = null, tint = cs.primary)
+                            Text("الخصوصية والقانون 09-08 (CNDP)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenGroupBuy() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_group_buy_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = cs.primary)
+                            Text("الشراء الجماعي للمدخلات", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenContracts() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_contracts_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Handshake, contentDescription = null, tint = cs.primary)
+                            Text("العقود الموسمية (قبل الحصاد)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenMachinery() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_machinery_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Agriculture, contentDescription = null, tint = cs.primary)
+                            Text("الماكينة والكراء الفلاحي", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenQrPassport() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_qr_passport_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = cs.primary)
+                            Text("بطاقة التتبع QR وجودة ONSSA", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenFlashAuctions() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_flash_auctions_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = ErrorRed)
+                            Text("المزاد اليومي السريع (6 ساعات)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenAnnualStatement() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_annual_statement_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = cs.primary)
+                            Text("كشف الحساب السنوي والفواتير", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { onOpenReferral() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("farmer_open_referral_row"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, tint = HarvestGold)
+                            Text("سفير فلاح ماركت (الإحالة)", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = cs.primary)
+                            Text("وضع الصوت والملاحة المبسطة", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = cs.onSurface)
+                        }
+                        Switch(
+                            checked = simpleVoiceModeEnabled,
+                            onCheckedChange = onSimpleVoiceModeChange,
+                            modifier = Modifier.testTag("farmer_simple_voice_mode_switch"),
+                        )
+                    }
+
+                    if (isAdminAccount || !productionModeOnly) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clickable { onOpenAdminConsole() }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .testTag("farmer_open_admin_console_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = cs.primary)
+                                Text(
+                                    text = if (isAdminAccount) "لوحة الإدارة والموافقات" else "معاينة لوحة الإدارة",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = cs.onSurface,
+                                )
+                            }
+                            if (pendingApprovalsCount > 0) {
+                                Surface(shape = RoundedCornerShape(999.dp), color = cs.primaryContainer) {
+                                    Text("$pendingApprovalsCount", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = cs.onPrimaryContainer, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                }
+                            } else {
+                                Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = cs.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
