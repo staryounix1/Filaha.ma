@@ -123,6 +123,7 @@ fun FellahMarketApp(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val s = LocalFellahStrings.current
     val cs = MaterialTheme.colorScheme
@@ -531,26 +532,67 @@ fun FellahMarketApp(
                     onRetrySync = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
                 )
             } else when (state.currentScreen) {
-                FellahScreen.WELCOME -> WelcomeScreen(
-                    selectedRole = state.userRole,
-                    selectedLanguage = state.selectedLanguage,
-                    initialEmail = if (state.rememberMe) state.userEmail else "",
-                    initialRememberMe = state.rememberMe,
-                    authError = state.authError,
-                    authLoading = state.authLoading,
-                    onRoleSelected = viewModel::setRole,
-                    onLanguageSelected = viewModel::setLanguage,
-                    onRememberMeChange = viewModel::setRememberMe,
-                    onClearAuthError = viewModel::clearAuthError,
-                    onSignIn = viewModel::signIn,
-                    onSendPhoneOtp = viewModel::sendPhoneOtp,
-                    onVerifyPhoneOtp = viewModel::verifyPhoneOtp,
-                    otpCodeSent = state.otpCodeSent,
-                    onForgotPassword = { viewModel.openSheet(ActiveSheet.AuthSupport(AuthSupportTab.RESET)) },
-                    onOAuthUnavailable = { provider ->
-                        viewModel.showMessage("تسجيل الدخول عبر $provider يتطلب تفعيل OAuth في لوحة Supabase أولاً")
-                    },
-                )
+                FellahScreen.WELCOME -> {
+                    var autoOneTapTried by remember { mutableStateOf(false) }
+                    LaunchedEffect(state.isLoggedIn) {
+                        if (!autoOneTapTried &&
+                            !state.isLoggedIn &&
+                            com.example.data.supabase.SupabaseConfig.isConfigured &&
+                            com.example.data.supabase.SupabaseConfig.isGoogleSignInConfigured
+                        ) {
+                            autoOneTapTried = true
+                            val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(
+                                context = context,
+                                autoTrigger = true,
+                            )
+                            if (outcome is com.example.util.GoogleSignInOutcome.Success) {
+                                viewModel.signInWithGoogleIdToken(
+                                    idToken = outcome.idToken,
+                                    rawNonce = outcome.rawNonce,
+                                    displayNameHint = outcome.displayName,
+                                )
+                            }
+                        }
+                    }
+                    WelcomeScreen(
+                        selectedRole = state.userRole,
+                        selectedLanguage = state.selectedLanguage,
+                        initialEmail = if (state.rememberMe) state.userEmail else "",
+                        initialRememberMe = state.rememberMe,
+                        authError = state.authError,
+                        authLoading = state.authLoading,
+                        onRoleSelected = viewModel::setRole,
+                        onLanguageSelected = viewModel::setLanguage,
+                        onRememberMeChange = viewModel::setRememberMe,
+                        onClearAuthError = viewModel::clearAuthError,
+                        onSignIn = viewModel::signIn,
+                        onSendPhoneOtp = viewModel::sendPhoneOtp,
+                        onVerifyPhoneOtp = viewModel::verifyPhoneOtp,
+                        otpCodeSent = state.otpCodeSent,
+                        onForgotPassword = { viewModel.openSheet(ActiveSheet.AuthSupport(AuthSupportTab.RESET)) },
+                        onGoogleSignIn = {
+                            viewModel.clearAuthError()
+                            scope.launch {
+                                when (val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(context, autoTrigger = false)) {
+                                    is com.example.util.GoogleSignInOutcome.Success -> {
+                                        viewModel.signInWithGoogleIdToken(
+                                            idToken = outcome.idToken,
+                                            rawNonce = outcome.rawNonce,
+                                            displayNameHint = outcome.displayName,
+                                        )
+                                    }
+                                    com.example.util.GoogleSignInOutcome.Cancelled -> Unit
+                                    is com.example.util.GoogleSignInOutcome.Error -> {
+                                        viewModel.setAuthError(outcome.messageAr)
+                                    }
+                                }
+                            }
+                        },
+                        onOAuthUnavailable = { provider ->
+                            viewModel.showMessage("تسجيل الدخول عبر $provider يتطلب تفعيل OAuth في لوحة Supabase أولاً")
+                        },
+                    )
+                }
 
                 FellahScreen.FARMER_HOME -> {
                     val myCrops = if (state.authUserId != null) {

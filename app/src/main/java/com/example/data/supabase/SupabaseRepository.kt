@@ -20,6 +20,13 @@ class SupabaseRepository(
     suspend fun signIn(email: String, password: String): SupabaseResult<SupabaseSession> =
         client.signIn(email, password)
 
+    suspend fun signInWithGoogleIdToken(
+        idToken: String,
+        rawNonce: String,
+        role: UserRole = UserRole.TRADER,
+    ): SupabaseResult<SupabaseSession> =
+        client.signInWithGoogleIdToken(idToken, rawNonce, role.name)
+
     suspend fun signUp(
         email: String,
         password: String,

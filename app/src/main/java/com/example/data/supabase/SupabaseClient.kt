@@ -178,6 +178,55 @@ class SupabaseClient(
         }
     }
 
+    suspend fun signInWithGoogleIdToken(
+        idToken: String,
+        rawNonce: String,
+        fallbackRole: String = "BUYER",
+    ): SupabaseResult<SupabaseSession> = withContext(Dispatchers.IO) {
+        if (!SupabaseConfig.isConfigured) return@withContext SupabaseResult.NotConfigured
+        val url = buildUrl("/auth/v1/token", mapOf("grant_type" to "id_token"))
+            ?: return@withContext SupabaseResult.Error("رابط Supabase غير صالح")
+        val payload = JSONObject().apply {
+            put("provider", "google")
+            put("id_token", idToken)
+            if (rawNonce.isNotBlank()) put("nonce", rawNonce)
+        }
+        val req = Request.Builder()
+            .url(url)
+            .applySupabaseHeaders(useUserToken = false)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    return@withContext SupabaseResult.Error(parseErrorMessage(text, res.code), res.code)
+                }
+                val json = JSONObject(text)
+                val token = json.optString("access_token")
+                val userObj = json.optJSONObject("user") ?: JSONObject()
+                val userId = userObj.optString("id")
+                val meta = userObj.optJSONObject("user_metadata")
+                if (token.isBlank() || userId.isBlank()) {
+                    return@withContext SupabaseResult.Error("استجابة غير مكتملة من خادم المصادقة")
+                }
+                val fullName = meta?.optString("full_name").orEmpty()
+                    .ifBlank { meta?.optString("name").orEmpty() }
+                val active = SupabaseSession(
+                    accessToken = token,
+                    userId = userId,
+                    email = userObj.optString("email"),
+                    fullName = fullName,
+                    role = meta?.optString("role").orEmpty().ifBlank { fallbackRole },
+                )
+                session = active
+                SupabaseResult.Success(active)
+            }
+        } catch (e: Exception) {
+            SupabaseResult.Error(e.message ?: "تعذر تسجيل الدخول عبر Google")
+        }
+    }
+
     suspend fun signOut(): SupabaseResult<Unit> = withContext(Dispatchers.IO) {
         if (!SupabaseConfig.isConfigured) {
             clearSession()

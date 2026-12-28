@@ -26,4 +26,14 @@ object SupabaseConfig {
                 key.length >= 20
             return validUrl && validKey
         }
+
+    val googleWebClientId: String
+        get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+
+    val isGoogleSignInConfigured: Boolean
+        get() {
+            val id = googleWebClientId
+            return id.endsWith(".apps.googleusercontent.com") &&
+                !id.contains("YOUR_GOOGLE_WEB_CLIENT_ID", ignoreCase = true)
+        }
 }

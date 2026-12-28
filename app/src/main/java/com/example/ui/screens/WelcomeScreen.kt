@@ -60,6 +60,7 @@ fun WelcomeScreen(
     onVerifyPhoneOtp: (phone: String, code: String, name: String) -> Unit = { _, _, _ -> },
     otpCodeSent: Boolean = false,
     onForgotPassword: () -> Unit = {},
+    onGoogleSignIn: () -> Unit = {},
     onOAuthUnavailable: (String) -> Unit = {},
 ) {
     var isLoginTab by remember { mutableStateOf(true) }
@@ -548,12 +549,20 @@ fun WelcomeScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
-                        onClick = { onOAuthUnavailable("Google") },
+                        onClick = onGoogleSignIn,
+                        enabled = !authLoading,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, CardBorderSage),
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("google_sign_in_button"),
                     ) {
-                        Text("Google", style = MaterialTheme.typography.labelLarge, color = OnSurfaceCharcoal)
+                        Text(
+                            text = if (authLoading) "جاري..." else "Google",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = OnSurfaceCharcoal,
+                        )
                     }
                     OutlinedButton(
                         onClick = { onOAuthUnavailable("Facebook") },

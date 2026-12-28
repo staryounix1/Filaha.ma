@@ -1560,6 +1560,102 @@ class FellahViewModel : ViewModel() {
         }
     }
 
+    fun setAuthError(message: String) {
+        _uiState.update { it.copy(authLoading = false, authError = message) }
+    }
+
+    fun signInWithGoogleIdToken(
+        idToken: String,
+        rawNonce: String,
+        displayNameHint: String = "",
+    ) {
+        if (!supabase.isConfigured) {
+            _uiState.update {
+                it.copy(
+                    authLoading = false,
+                    authError = "لا يمكن تسجيل الدخول عبر Google بدون إعداد مفاتيح Supabase.",
+                )
+            }
+            return
+        }
+        val chosenRole = _uiState.value.userRole
+        _uiState.update { it.copy(supabaseSyncing = true, authLoading = true, authError = null) }
+        viewModelScope.launch {
+            when (val res = supabase.signInWithGoogleIdToken(idToken, rawNonce, chosenRole)) {
+                is SupabaseResult.Success -> {
+                    val sess = res.data
+                    val meta = (supabase.fetchProfileAccountMeta() as? SupabaseResult.Success)?.data
+                    val isAdmin = meta?.isAdmin == true
+                    val accountStatus = meta?.accountStatus ?: AdminUserAccountStatus.ACTIVE
+                    val statusReason = meta?.statusReasonAr.orEmpty()
+                    val serverRole = meta?.backendRole?.let { UserRole.fromBackend(it) }
+                    val effectiveRole = if (!isAdmin) (serverRole ?: chosenRole) else _uiState.value.userRole
+                    val effectiveName = sess.fullName.ifBlank { displayNameHint }.ifBlank {
+                        when (effectiveRole) {
+                            UserRole.FARMER -> "فلاح فلاح ماركت"
+                            UserRole.TRADER -> "تاجر فلاح ماركت"
+                            UserRole.TRANSPORTER -> "سائق نقل"
+                        }
+                    }
+                    if (!isAdmin && serverRole == null) {
+                        supabase.upsertProfile(
+                            fullName = effectiveName,
+                            email = sess.email,
+                            phone = _uiState.value.userPhone,
+                            role = effectiveRole,
+                            region = _uiState.value.selectedRegion,
+                        )
+                    }
+                    val targetScreen = if (isAdmin) {
+                        FellahScreen.ADMIN_DASHBOARD
+                    } else {
+                        homeScreenForRole(effectiveRole)
+                    }
+                    _uiState.update { st ->
+                        st.copy(
+                            isLoggedIn = true,
+                            isAdminAccount = isAdmin,
+                            authLoading = false,
+                            supabaseSyncing = false,
+                            authError = null,
+                            authUserId = sess.userId,
+                            userName = effectiveName,
+                            userEmail = sess.email,
+                            userRole = effectiveRole,
+                            verificationStatus = meta?.verificationStatus ?: st.verificationStatus,
+                            currentUserAccountStatus = accountStatus,
+                            currentUserStatusReasonAr = statusReason,
+                            supabaseStatusText = if (isAdmin) "متصل بـ Supabase • مشرف" else "متصل بـ Supabase • Google",
+                            currentScreen = targetScreen,
+                            backStack = emptyList(),
+                            snackbarMessage = "مرحباً بك يا $effectiveName ✓",
+                        )
+                    }
+                    persistCache()
+                    syncFromSupabaseIfConfigured(showFeedback = false)
+                }
+                is SupabaseResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            supabaseSyncing = false,
+                            authError = translateAuthError(res.message),
+                        )
+                    }
+                }
+                SupabaseResult.NotConfigured -> {
+                    _uiState.update {
+                        it.copy(
+                            authLoading = false,
+                            supabaseSyncing = false,
+                            authError = "خدمة Supabase غير مهيأة حالياً.",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun openProduct(product: Product) {
         _uiState.update {
             it.copy(
