@@ -39,77 +39,106 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Prepare .env from GitHub Secrets (if configured)
+      - name: Prepare & validate .env from GitHub Secrets
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          sanitize() {
+            printf '%s' "$1" \
+              | tr -d '\r' \
+              | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+              | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//" \
+              | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+          }
+
+          SUPABASE_URL_CLEAN=$(sanitize "$SUPABASE_URL")
+          SUPABASE_ANON_CLEAN=$(sanitize "$SUPABASE_ANON_KEY")
+          SUPABASE_PUB_CLEAN=$(sanitize "$SUPABASE_PUBLISHABLE_KEY")
+          GOOGLE_WEB_CLIENT_ID_CLEAN=$(sanitize "$GOOGLE_WEB_CLIENT_ID")
+
+          if [ -n "$SUPABASE_ANON_CLEAN" ]; then
+            SUPABASE_KEY_RESOLVED="$SUPABASE_ANON_CLEAN"
+            SUPABASE_KEY_SOURCE="SUPABASE_ANON_KEY"
+          elif [ -n "$SUPABASE_PUB_CLEAN" ]; then
+            SUPABASE_KEY_RESOLVED="$SUPABASE_PUB_CLEAN"
+            SUPABASE_KEY_SOURCE="SUPABASE_PUBLISHABLE_KEY"
+          else
+            SUPABASE_KEY_RESOLVED=""
+            SUPABASE_KEY_SOURCE=""
+          fi
+
+          MISSING_OR_INVALID=0
+
+          if [ -z "$SUPABASE_URL_CLEAN" ]; then
+            echo "::error::SUPABASE_URL is MISSING in GitHub Repository Secrets."
+            MISSING_OR_INVALID=1
+          elif ! printf '%s' "$SUPABASE_URL_CLEAN" | grep -qiE '^https://.+'; then
+            echo "::error::SUPABASE_URL format is INVALID (must start with https://)."
+            MISSING_OR_INVALID=1
+          elif printf '%s' "$SUPABASE_URL_CLEAN" | grep -qi 'YOUR_PROJECT_ID'; then
+            echo "::error::SUPABASE_URL is still using a placeholder value."
+            MISSING_OR_INVALID=1
+          else
+            echo "SUPABASE_URL: SET (format OK)"
+          fi
+
+          if [ -z "$SUPABASE_KEY_RESOLVED" ]; then
+            echo "::error::Neither SUPABASE_ANON_KEY nor SUPABASE_PUBLISHABLE_KEY is set in GitHub Repository Secrets."
+            MISSING_OR_INVALID=1
+          elif printf '%s' "$SUPABASE_KEY_RESOLVED" | grep -qi 'YOUR_SUPABASE_ANON_KEY'; then
+            echo "::error::$SUPABASE_KEY_SOURCE is still using a placeholder value."
+            MISSING_OR_INVALID=1
+          elif [ "${#SUPABASE_KEY_RESOLVED}" -lt 20 ]; then
+            echo "::error::$SUPABASE_KEY_SOURCE format is INVALID (length < 20)."
+            MISSING_OR_INVALID=1
+          else
+            echo "SUPABASE_KEY: SET via $SUPABASE_KEY_SOURCE (format OK)"
+          fi
+
+          if [ -z "$GOOGLE_WEB_CLIENT_ID_CLEAN" ]; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID is MISSING in GitHub Repository Secrets."
+            MISSING_OR_INVALID=1
+          elif printf '%s' "$GOOGLE_WEB_CLIENT_ID_CLEAN" | grep -qi 'YOUR_GOOGLE_WEB_CLIENT_ID'; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID is still using a placeholder value."
+            MISSING_OR_INVALID=1
+          elif ! printf '%s' "$GOOGLE_WEB_CLIENT_ID_CLEAN" | grep -qE '\.apps\.googleusercontent\.com$'; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID format is INVALID (must end with .apps.googleusercontent.com)."
+            MISSING_OR_INVALID=1
+          else
+            echo "GOOGLE_WEB_CLIENT_ID: SET (format OK)"
+          fi
+
+          if [ "$MISSING_OR_INVALID" -ne 0 ]; then
+            echo "::error::Build aborted to prevent publishing a disconnected local-preview APK. Fix the GitHub Repository Secrets above and re-run."
+            exit 1
+          fi
+
           rm -f .env
-          touch .env
-          SUPABASE_URL_CLEAN=$(printf '%s' "$SUPABASE_URL" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-          SUPABASE_ANON_KEY_CLEAN=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-          GOOGLE_WEB_CLIENT_ID_CLEAN=$(printf '%s' "$GOOGLE_WEB_CLIENT_ID" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-
-          if [ -n "$SUPABASE_URL_CLEAN" ]; then
-            printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL_CLEAN" >> .env
-            echo "SUPABASE_URL: SET"
-            case "$SUPABASE_URL_CLEAN" in
-              https://*|\"https://*|'https://*)
-                echo "SUPABASE_URL format: OK (https://)"
-                ;;
-              *)
-                echo "::warning::SUPABASE_URL does not start with https://"
-                ;;
-            esac
-          else
-            echo "SUPABASE_URL: MISSING"
-          fi
-
-          if [ -n "$SUPABASE_ANON_KEY_CLEAN" ]; then
-            printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY_CLEAN" >> .env
-            echo "SUPABASE_ANON_KEY: SET"
-            KEY_LEN=${#SUPABASE_ANON_KEY_CLEAN}
-            if [ "$KEY_LEN" -ge 20 ]; then
-              echo "SUPABASE_ANON_KEY format: OK (length >= 20)"
-            else
-              echo "::warning::SUPABASE_ANON_KEY looks too short (< 20 chars)"
-            fi
-          else
-            echo "SUPABASE_ANON_KEY: MISSING"
-          fi
-
-          if [ -n "$GOOGLE_WEB_CLIENT_ID_CLEAN" ]; then
-            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID_CLEAN" >> .env
-            echo "GOOGLE_WEB_CLIENT_ID: SET"
-            case "$GOOGLE_WEB_CLIENT_ID_CLEAN" in
-              *.apps.googleusercontent.com|*.apps.googleusercontent.com\"|*.apps.googleusercontent.com\')
-                echo "GOOGLE_WEB_CLIENT_ID format: OK (.apps.googleusercontent.com)"
-                ;;
-              *)
-                echo "::warning::GOOGLE_WEB_CLIENT_ID does not end with .apps.googleusercontent.com"
-                ;;
-            esac
-          else
-            echo "GOOGLE_WEB_CLIENT_ID: MISSING"
-          fi
-
-          if [ ! -s .env ]; then
-            rm -f .env
-            echo "No secrets set; using .env.example defaults."
-          fi
+          printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\nGOOGLE_WEB_CLIENT_ID=%s\n' \
+            "$SUPABASE_URL_CLEAN" \
+            "$SUPABASE_KEY_RESOLVED" \
+            "$GOOGLE_WEB_CLIENT_ID_CLEAN" > .env
+          echo "All required secrets validated and written to temporary .env."
 
       - name: Prepare signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
         run: |
           if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "Using release upload keystore from secrets."
+            echo "Release signing SHA-1:"
+            keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" | grep "SHA1:" || true
           elif [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
             echo "Restored debug.keystore from debug.keystore.base64."
+            echo "Debug signing SHA-1:"
+            keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep "SHA1:" || true
           elif [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -121,6 +150,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
             echo "Generated temporary debug.keystore."
+            keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep "SHA1:" || true
           fi
 
       - name: Build signed Release APK
