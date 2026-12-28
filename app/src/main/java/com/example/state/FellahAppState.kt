@@ -32,6 +32,7 @@ data class FellahUiState(
     val isLoggedIn: Boolean = false,
     val authError: String? = null,
     val authLoading: Boolean = false,
+    val googleAuthStageText: String? = null,
     val products: List<Product> = FellahSampleData.products,
     val favoriteIds: Set<String> = setOf("p_tomato", "p_olive_oil"),
     val selectedCategoryId: String = "all",
@@ -1569,8 +1570,19 @@ class FellahViewModel : ViewModel() {
         }
     }
 
+    fun setGoogleAuthStage(stage: String?) {
+        _uiState.update { it.copy(googleAuthStageText = stage) }
+    }
+
     fun setAuthError(message: String) {
-        _uiState.update { it.copy(authLoading = false, authError = message) }
+        _uiState.update {
+            it.copy(
+                authLoading = false,
+                googleAuthStageText = null,
+                authError = message,
+                snackbarMessage = message,
+            )
+        }
     }
 
     fun signInWithGoogleIdToken(
@@ -1579,87 +1591,117 @@ class FellahViewModel : ViewModel() {
         displayNameHint: String = "",
     ) {
         if (!supabase.isConfigured) {
-            _uiState.update {
-                it.copy(
-                    authLoading = false,
-                    authError = "لا يمكن تسجيل الدخول عبر Google بدون إعداد مفاتيح Supabase.",
-                )
-            }
+            setAuthError("لا يمكن تسجيل الدخول عبر Google بدون إعداد مفاتيح Supabase.")
             return
         }
         val chosenRole = _uiState.value.userRole
-        _uiState.update { it.copy(supabaseSyncing = true, authLoading = true, authError = null) }
+        _uiState.update {
+            it.copy(
+                supabaseSyncing = true,
+                authLoading = true,
+                googleAuthStageText = "جاري التحقق...",
+                authError = null,
+            )
+        }
         viewModelScope.launch {
-            when (val res = supabase.signInWithGoogleIdToken(idToken, rawNonce, chosenRole)) {
-                is SupabaseResult.Success -> {
-                    val sess = res.data
-                    val meta = (supabase.fetchProfileAccountMeta() as? SupabaseResult.Success)?.data
-                    val isAdmin = meta?.isAdmin == true
-                    val accountStatus = meta?.accountStatus ?: AdminUserAccountStatus.ACTIVE
-                    val statusReason = meta?.statusReasonAr.orEmpty()
-                    val serverRole = meta?.backendRole?.let { UserRole.fromBackend(it) }
-                    val effectiveRole = if (!isAdmin) (serverRole ?: chosenRole) else _uiState.value.userRole
-                    val effectiveName = sess.fullName.ifBlank { displayNameHint }.ifBlank {
-                        when (effectiveRole) {
-                            UserRole.FARMER -> "فلاح فلاح ماركت"
-                            UserRole.TRADER -> "تاجر فلاح ماركت"
-                            UserRole.TRANSPORTER -> "سائق نقل"
+            try {
+                when (val res = supabase.signInWithGoogleIdToken(idToken, rawNonce, chosenRole)) {
+                    is SupabaseResult.Success -> {
+                        val sess = res.data
+                        val meta = try {
+                            (supabase.fetchProfileAccountMeta() as? SupabaseResult.Success)?.data
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val isAdmin = meta?.isAdmin == true
+                        val accountStatus = meta?.accountStatus ?: AdminUserAccountStatus.ACTIVE
+                        val statusReason = meta?.statusReasonAr.orEmpty()
+                        val serverRole = meta?.backendRole?.takeIf { it.isNotBlank() }?.let { UserRole.fromBackend(it) }
+                        val effectiveRole = if (!isAdmin) (serverRole ?: chosenRole) else _uiState.value.userRole
+                        val effectiveName = sess.fullName.ifBlank { displayNameHint }.ifBlank {
+                            when (effectiveRole) {
+                                UserRole.FARMER -> "فلاح فلاح ماركت"
+                                UserRole.TRADER -> "تاجر فلاح ماركت"
+                                UserRole.TRANSPORTER -> "سائق نقل"
+                            }
+                        }
+                        if (!isAdmin && serverRole == null) {
+                            try {
+                                supabase.upsertProfile(
+                                    fullName = effectiveName,
+                                    email = sess.email,
+                                    phone = _uiState.value.userPhone,
+                                    role = effectiveRole,
+                                    region = _uiState.value.selectedRegion,
+                                )
+                            } catch (_: Exception) {
+                                // Non-fatal: keep moving user into app; profile sync retries in background.
+                            }
+                        }
+                        val targetScreen = if (isAdmin) {
+                            FellahScreen.ADMIN_DASHBOARD
+                        } else {
+                            homeScreenForRole(effectiveRole)
+                        }
+                        _uiState.update { st ->
+                            st.copy(
+                                isLoggedIn = true,
+                                isAdminAccount = isAdmin,
+                                authLoading = false,
+                                googleAuthStageText = null,
+                                supabaseSyncing = false,
+                                authError = null,
+                                authUserId = sess.userId,
+                                userName = effectiveName,
+                                userEmail = sess.email,
+                                userRole = effectiveRole,
+                                verificationStatus = meta?.verificationStatus ?: st.verificationStatus,
+                                currentUserAccountStatus = accountStatus,
+                                currentUserStatusReasonAr = statusReason,
+                                supabaseStatusText = if (isAdmin) "متصل بـ Supabase • مشرف" else "متصل بـ Supabase • Google",
+                                currentScreen = targetScreen,
+                                backStack = emptyList(),
+                                snackbarMessage = "مرحباً بك يا $effectiveName ✓",
+                            )
+                        }
+                        persistCache()
+                        syncFromSupabaseIfConfigured(showFeedback = false)
+                    }
+                    is SupabaseResult.Error -> {
+                        val translated = translateAuthError(res.message)
+                        _uiState.update {
+                            it.copy(
+                                authLoading = false,
+                                googleAuthStageText = null,
+                                supabaseSyncing = false,
+                                authError = translated,
+                                snackbarMessage = translated,
+                            )
                         }
                     }
-                    if (!isAdmin && serverRole == null) {
-                        supabase.upsertProfile(
-                            fullName = effectiveName,
-                            email = sess.email,
-                            phone = _uiState.value.userPhone,
-                            role = effectiveRole,
-                            region = _uiState.value.selectedRegion,
-                        )
-                    }
-                    val targetScreen = if (isAdmin) {
-                        FellahScreen.ADMIN_DASHBOARD
-                    } else {
-                        homeScreenForRole(effectiveRole)
-                    }
-                    _uiState.update { st ->
-                        st.copy(
-                            isLoggedIn = true,
-                            isAdminAccount = isAdmin,
-                            authLoading = false,
-                            supabaseSyncing = false,
-                            authError = null,
-                            authUserId = sess.userId,
-                            userName = effectiveName,
-                            userEmail = sess.email,
-                            userRole = effectiveRole,
-                            verificationStatus = meta?.verificationStatus ?: st.verificationStatus,
-                            currentUserAccountStatus = accountStatus,
-                            currentUserStatusReasonAr = statusReason,
-                            supabaseStatusText = if (isAdmin) "متصل بـ Supabase • مشرف" else "متصل بـ Supabase • Google",
-                            currentScreen = targetScreen,
-                            backStack = emptyList(),
-                            snackbarMessage = "مرحباً بك يا $effectiveName ✓",
-                        )
-                    }
-                    persistCache()
-                    syncFromSupabaseIfConfigured(showFeedback = false)
-                }
-                is SupabaseResult.Error -> {
-                    _uiState.update {
-                        it.copy(
-                            authLoading = false,
-                            supabaseSyncing = false,
-                            authError = translateAuthError(res.message),
-                        )
+                    SupabaseResult.NotConfigured -> {
+                        val msg = "خدمة Supabase غير مهيأة حالياً."
+                        _uiState.update {
+                            it.copy(
+                                authLoading = false,
+                                googleAuthStageText = null,
+                                supabaseSyncing = false,
+                                authError = msg,
+                                snackbarMessage = msg,
+                            )
+                        }
                     }
                 }
-                SupabaseResult.NotConfigured -> {
-                    _uiState.update {
-                        it.copy(
-                            authLoading = false,
-                            supabaseSyncing = false,
-                            authError = "خدمة Supabase غير مهيأة حالياً.",
-                        )
-                    }
+            } catch (e: Exception) {
+                val msg = translateAuthError(e.message.orEmpty())
+                _uiState.update {
+                    it.copy(
+                        authLoading = false,
+                        googleAuthStageText = null,
+                        supabaseSyncing = false,
+                        authError = msg,
+                        snackbarMessage = msg,
+                    )
                 }
             }
         }

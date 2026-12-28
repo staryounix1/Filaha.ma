@@ -547,6 +547,7 @@ fun FellahMarketApp(
                                 autoTrigger = true,
                             )) {
                                 is com.example.util.GoogleSignInOutcome.Success -> {
+                                    viewModel.setGoogleAuthStage("جاري التحقق...")
                                     viewModel.signInWithGoogleIdToken(
                                         idToken = outcome.idToken,
                                         rawNonce = outcome.rawNonce,
@@ -556,7 +557,7 @@ fun FellahMarketApp(
                                 is com.example.util.GoogleSignInOutcome.Error -> {
                                     viewModel.setAuthError(outcome.messageAr)
                                 }
-                                com.example.util.GoogleSignInOutcome.Cancelled -> Unit
+                                is com.example.util.GoogleSignInOutcome.Cancelled -> Unit
                             }
                         }
                     }
@@ -567,6 +568,9 @@ fun FellahMarketApp(
                         initialRememberMe = state.rememberMe,
                         authError = state.authError,
                         authLoading = state.authLoading,
+                        supabaseConfigured = com.example.data.supabase.SupabaseConfig.isConfigured,
+                        googleSignInConfigured = com.example.data.supabase.SupabaseConfig.isGoogleSignInConfigured,
+                        googleAuthStageText = state.googleAuthStageText,
                         onRoleSelected = viewModel::setRole,
                         onLanguageSelected = viewModel::setLanguage,
                         onRememberMeChange = viewModel::setRememberMe,
@@ -578,16 +582,26 @@ fun FellahMarketApp(
                         onForgotPassword = { viewModel.openSheet(ActiveSheet.AuthSupport(AuthSupportTab.RESET)) },
                         onGoogleSignIn = {
                             viewModel.clearAuthError()
+                            viewModel.setGoogleAuthStage("فتح Google...")
                             scope.launch {
                                 when (val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(context, autoTrigger = false)) {
                                     is com.example.util.GoogleSignInOutcome.Success -> {
+                                        viewModel.setGoogleAuthStage("جاري التحقق...")
                                         viewModel.signInWithGoogleIdToken(
                                             idToken = outcome.idToken,
                                             rawNonce = outcome.rawNonce,
                                             displayNameHint = outcome.displayName,
                                         )
                                     }
-                                    com.example.util.GoogleSignInOutcome.Cancelled -> Unit
+                                    is com.example.util.GoogleSignInOutcome.Cancelled -> {
+                                        val detail = outcome.reason.trim().takeIf { it.isNotBlank() }
+                                        val msg = if (detail != null) {
+                                            "توقفت نافذة Google ($detail). إن لم تضغط رجوع، جرّب حساب youness065220@gmail.com أو تحقق من Test Users وSHA-1."
+                                        } else {
+                                            "أُغلقت نافذة Google دون إتمام الدخول. إن لم تضغط رجوع، جرّب حساب youness065220@gmail.com أو أضف الحساب في Test Users داخل Google Cloud."
+                                        }
+                                        viewModel.setAuthError(msg)
+                                    }
                                     is com.example.util.GoogleSignInOutcome.Error -> {
                                         viewModel.setAuthError(outcome.messageAr)
                                     }

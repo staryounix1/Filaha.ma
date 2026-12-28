@@ -51,6 +51,9 @@ fun WelcomeScreen(
     initialRememberMe: Boolean = true,
     authError: String? = null,
     authLoading: Boolean = false,
+    supabaseConfigured: Boolean = false,
+    googleSignInConfigured: Boolean = false,
+    googleAuthStageText: String? = null,
     onRoleSelected: (UserRole) -> Unit,
     onLanguageSelected: (String) -> Unit,
     onRememberMeChange: (Boolean) -> Unit = {},
@@ -550,7 +553,7 @@ fun WelcomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = onGoogleSignIn,
-                        enabled = !authLoading,
+                        enabled = !authLoading && googleAuthStageText == null,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, CardBorderSage),
                         modifier = Modifier
@@ -559,9 +562,14 @@ fun WelcomeScreen(
                             .testTag("google_sign_in_button"),
                     ) {
                         Text(
-                            text = if (authLoading) "جاري..." else "Google",
+                            text = when {
+                                !googleAuthStageText.isNullOrBlank() -> googleAuthStageText
+                                authLoading -> "جاري..."
+                                else -> "Google"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = OnSurfaceCharcoal,
+                            maxLines = 1,
                         )
                     }
                     OutlinedButton(
@@ -571,6 +579,55 @@ fun WelcomeScreen(
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Text("Facebook", style = MaterialTheme.typography.labelLarge, color = Color(0xFF1877F2))
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (supabaseConfigured && googleSignInConfigured) {
+                        FarmGreenFixed.copy(alpha = 0.25f)
+                    } else {
+                        ErrorContainerLight.copy(alpha = 0.7f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (supabaseConfigured && googleSignInConfigured) {
+                            FarmGreenPrimary.copy(alpha = 0.25f)
+                        } else {
+                            ErrorRed.copy(alpha = 0.3f)
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_readiness_pill"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (supabaseConfigured && googleSignInConfigured) {
+                                Icons.Rounded.CloudDone
+                            } else {
+                                Icons.Rounded.CloudOff
+                            },
+                            contentDescription = null,
+                            tint = if (supabaseConfigured && googleSignInConfigured) FarmGreenPrimary else OnErrorContainerDark,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = buildString {
+                                append(if (supabaseConfigured) "Supabase متصل" else "Supabase غير مهيأ")
+                                append("  •  ")
+                                append(if (googleSignInConfigured) "Google جاهز" else "Google غير مهيأ")
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (supabaseConfigured && googleSignInConfigured) FarmGreenPrimary else OnErrorContainerDark,
+                        )
                     }
                 }
             }

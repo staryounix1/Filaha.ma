@@ -30,7 +30,7 @@ sealed interface GoogleSignInOutcome {
         val email: String,
     ) : GoogleSignInOutcome
 
-    data object Cancelled : GoogleSignInOutcome
+    data class Cancelled(val reason: String = "") : GoogleSignInOutcome
     data class Error(val messageAr: String) : GoogleSignInOutcome
 }
 
@@ -47,7 +47,7 @@ object GoogleSignInHelper {
     ): GoogleSignInOutcome {
         if (!SupabaseConfig.isGoogleSignInConfigured) {
             return if (autoTrigger) {
-                GoogleSignInOutcome.Cancelled
+                GoogleSignInOutcome.Cancelled("missing_client_id")
             } else {
                 GoogleSignInOutcome.Error(
                     "تسجيل الدخول بـ Google غير مفعّل بعد: أضف GOOGLE_WEB_CLIENT_ID في الإعدادات السرية."
@@ -82,12 +82,12 @@ object GoogleSignInHelper {
             if (!autoTrigger && isNonUserCancelError(rawMsg)) {
                 requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
             } else {
-                GoogleSignInOutcome.Cancelled
+                GoogleSignInOutcome.Cancelled(rawMsg)
             }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "One Tap no credential (auto=$autoTrigger): ${e.errorMessage}")
             if (autoTrigger) {
-                GoogleSignInOutcome.Cancelled
+                GoogleSignInOutcome.Cancelled("no_authorized_credential")
             } else {
                 // 2. Fallback to explicit Sign in with Google native sheet when user clicks the button.
                 requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
@@ -102,7 +102,7 @@ object GoogleSignInHelper {
                 if (isConfigError(rawMsg)) {
                     GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
                 } else {
-                    GoogleSignInOutcome.Cancelled
+                    GoogleSignInOutcome.Cancelled(rawMsg.ifBlank { e.type })
                 }
             } else {
                 // Retry once with explicit Google Sign-In sheet when One Tap fails for non-cancel reasons.
@@ -117,7 +117,7 @@ object GoogleSignInHelper {
             val rawMsg = e.message.orEmpty()
             Log.e(TAG, "One Tap unexpected error (auto=$autoTrigger): $rawMsg", e)
             if (autoTrigger) {
-                GoogleSignInOutcome.Cancelled
+                GoogleSignInOutcome.Cancelled(rawMsg)
             } else {
                 GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.javaClass.simpleName))
             }
@@ -151,12 +151,12 @@ object GoogleSignInHelper {
             if (isNonUserCancelError(rawMsg)) {
                 GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
             } else {
-                GoogleSignInOutcome.Cancelled
+                GoogleSignInOutcome.Cancelled(rawMsg)
             }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "Explicit Google sheet no credential: ${e.errorMessage}")
             GoogleSignInOutcome.Error(
-                "تعذر إتمام اختيار حساب Google على هذا الجهاز. تحقق من تطابق SHA-1 وحزمة falah.ma في Google Cloud Console."
+                "تعذر إتمام اختيار حساب Google على هذا الجهاز. تحقق من Test Users وSHA-1 وحزمة falah.ma في Google Cloud Console."
             )
         } catch (e: GoogleIdTokenParsingException) {
             Log.e(TAG, "Explicit Google sheet token parse error", e)
@@ -207,7 +207,9 @@ object GoogleSignInHelper {
             m.contains("package") ||
             m.contains("not set up") ||
             m.contains("configuration") ||
-            m.contains("failed to get id token")
+            m.contains("failed to get id token") ||
+            m.contains("test user") ||
+            m.contains("access_denied")
     }
 
     private fun isNonUserCancelError(rawMsg: String): Boolean {
@@ -227,7 +229,9 @@ object GoogleSignInHelper {
         val m = rawMsg.lowercase()
         return when {
             m.contains("28444") || m.contains("developer console") || m.contains("developer_error") || m.contains("not set up") ->
-                "إعدادات Google OAuth غير مطابقة للتطبيق: تحقق من بصمة SHA-1 (للمفتاح الذي بُني به الـ APK) واسم الحزمة falah.ma، ثم تأكد من استخدام Web Client ID. ($rawMsg)"
+                "إعدادات Google OAuth غير مطابقة للتطبيق: تحقق من بصمة SHA-1 (للمفتاح الذي بُني به الـ APK) واسم الحزمة falah.ma وWeb Client ID. ($rawMsg)"
+            m.contains("access_denied") || m.contains("test user") ->
+                "هذا الحساب غير مسموح له بالدخول حالياً: أضفه إلى Test Users في Google Cloud أو جرّب حساب المالك. ($rawMsg)"
             m.contains("network") || m.contains("timeout") ->
                 "تعذر الاتصال بخدمات Google. تحقق من اتصال الإنترنت."
             rawMsg.isNotBlank() ->
