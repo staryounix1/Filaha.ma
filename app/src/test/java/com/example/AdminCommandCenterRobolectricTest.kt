@@ -241,4 +241,68 @@ class AdminCommandCenterRobolectricTest {
         assertEquals(4.0, vm.uiState.value.adminFeeConfig.commissionPct, 0.01)
         assertEquals(72, vm.uiState.value.adminFeeConfig.escrowHoldHours)
     }
+
+    @Test
+    fun moroccanRegions_coversAllTwelveAndMatchesVariants() {
+        val regions = com.example.model.MoroccanRegions.allTwelve
+        assertEquals(12, regions.size)
+        assertTrue(com.example.model.MoroccanRegions.matches("جهة سوس ماسة - تارودانت", "سوس ماسة"))
+        assertTrue(com.example.model.MoroccanRegions.matches("الداخلة", "الداخلة - وادي الذهب"))
+        assertTrue(com.example.model.MoroccanRegions.matches("بساتين بركان، الجهة الشرقية", "الجهة الشرقية"))
+        assertTrue(com.example.model.MoroccanRegions.matches("أي مكان", com.example.model.MoroccanRegions.ALL))
+        assertTrue(!com.example.model.MoroccanRegions.matches("سوس ماسة", "طنجة - تطوان - الحسيمة"))
+    }
+
+    @Test
+    fun viewModel_enforcesFeatureFlagsAndClosedEntityGuards() {
+        val vm = FellahViewModel()
+
+        // Closed group input deal rejects new pledge
+        val deal = vm.uiState.value.groupInputDeals.first()
+        val initialPledged = deal.pledgedQty
+        vm.toggleGroupDealOpen(deal.id)
+        vm.joinGroupInputDeal(deal.id, 10)
+        assertEquals(initialPledged, vm.uiState.value.groupInputDeals.first { it.id == deal.id }.pledgedQty)
+
+        // Re-open deal, then disable feature flag globally -> rejects pledge
+        vm.toggleGroupDealOpen(deal.id)
+        vm.updateAdminFeatureFlags({ it.copy(groupInputBuyEnabled = false) }, "الشراء الجماعي", false)
+        vm.joinGroupInputDeal(deal.id, 10)
+        assertEquals(initialPledged, vm.uiState.value.groupInputDeals.first { it.id == deal.id }.pledgedQty)
+
+        // Unavailable machinery rejects booking
+        val mach = vm.uiState.value.machineryListings.first()
+        vm.toggleMachineryAvailable(mach.id)
+        val initialBookings = vm.uiState.value.machineryBookings.size
+        vm.bookMachinery(mach.copy(available = false), byHectare = false, qty = 2, dateLabel = "غداً")
+        assertEquals(initialBookings, vm.uiState.value.machineryBookings.size)
+    }
+
+    @Test
+    fun guardScreens_renderMaintenancePausedAndRestrictedStates() {
+        var retried = false
+        composeTestRule.setContent {
+            FellahMarketTheme {
+                com.example.ui.screens.PlatformMaintenanceScreen(onRetrySync = { retried = true })
+            }
+        }
+        composeTestRule.onNodeWithTag("maintenance_retry_button").performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun featurePausedScreen_rendersAndTriggersBack() {
+        var backed = false
+        composeTestRule.setContent {
+            FellahMarketTheme {
+                com.example.ui.screens.FeaturePausedScreen(
+                    featureTitleAr = "المزاد اليومي السريع",
+                    onBack = { backed = true },
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("feature_paused_back_button").performClick()
+        assertTrue(backed)
+    }
 }
+

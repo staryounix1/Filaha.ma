@@ -49,13 +49,17 @@ fun MachineryRentalScreen(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     var selectedType by remember { mutableStateOf(MachineryType.ALL) }
+    var selectedRegion by remember { mutableStateOf(MoroccanRegions.ALL) }
     var activeListing by remember { mutableStateOf<MachineryListing?>(null) }
     var byHectare by remember { mutableStateOf(false) }
     var qtyInput by remember { mutableStateOf("2") }
     var dateInput by remember { mutableStateOf("الأسبوع القادم") }
 
-    val filtered = remember(listings, selectedType) {
-        if (selectedType == MachineryType.ALL) listings else listings.filter { it.type == selectedType }
+    val filtered = remember(listings, selectedType, selectedRegion) {
+        listings.filter { m ->
+            (selectedType == MachineryType.ALL || m.type == selectedType) &&
+                MoroccanRegions.matches(m.regionAr, selectedRegion)
+        }
     }
 
     activeListing?.let { item ->
@@ -157,6 +161,22 @@ fun MachineryRentalScreen(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("machinery_type_${t.name.lowercase()}"),
                         )
                     }
+                }
+            }
+            item {
+                NationalRegionFilterRow(
+                    selectedRegion = selectedRegion,
+                    onSelectRegion = { selectedRegion = it },
+                )
+            }
+            if (filtered.isEmpty()) {
+                item {
+                    Text(
+                        text = "لا توجد آليات متاحة في جهة $selectedRegion حالياً.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
             }
             items(filtered, key = { it.id }) { m ->

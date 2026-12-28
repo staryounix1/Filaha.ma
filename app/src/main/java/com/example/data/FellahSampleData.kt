@@ -323,13 +323,7 @@ object FellahSampleData {
         ),
     )
 
-    val regions = listOf(
-        "جهة الرباط - القنيطرة",
-        "جهة سوس ماسة - تارودانت",
-        "جهة الدار البيضاء - سطات",
-        "جهة فاس - مكناس",
-        "جهة مراكش - آسفي",
-    )
+    val regions = com.example.model.MoroccanRegions.allTwelve
 
     val weatherForecast: List<WeatherDay> = listOf(
         WeatherDay("الخميس", "مشمس ومعتدل", 24, 14, 5),

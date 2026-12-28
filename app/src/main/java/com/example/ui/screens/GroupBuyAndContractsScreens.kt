@@ -36,11 +36,15 @@ fun GroupInputBuyScreen(
     BackHandler { onBack() }
     val cs = MaterialTheme.colorScheme
     var selectedCategory by remember { mutableStateOf(InputCategory.ALL) }
+    var selectedRegion by remember { mutableStateOf(MoroccanRegions.ALL) }
     var activeDeal by remember { mutableStateOf<GroupInputDeal?>(null) }
     var qtyInput by remember { mutableStateOf("5") }
 
-    val filtered = remember(deals, selectedCategory) {
-        if (selectedCategory == InputCategory.ALL) deals else deals.filter { it.category == selectedCategory }
+    val filtered = remember(deals, selectedCategory, selectedRegion) {
+        deals.filter { d ->
+            (selectedCategory == InputCategory.ALL || d.category == selectedCategory) &&
+                MoroccanRegions.matches(d.regionAr, selectedRegion)
+        }
     }
 
     activeDeal?.let { deal ->
@@ -119,6 +123,22 @@ fun GroupInputBuyScreen(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("group_buy_cat_${cat.name.lowercase()}"),
                         )
                     }
+                }
+            }
+            item {
+                NationalRegionFilterRow(
+                    selectedRegion = selectedRegion,
+                    onSelectRegion = { selectedRegion = it },
+                )
+            }
+            if (filtered.isEmpty()) {
+                item {
+                    Text(
+                        text = "لا توجد صفقات شراء جماعي في جهة $selectedRegion حالياً.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
             }
             items(filtered, key = { it.id }) { deal ->

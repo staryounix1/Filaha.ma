@@ -223,7 +223,19 @@ fun AdminCommandCenterScreen(
                                         onReview = onOpenGovernance,
                                     )
                                 }
-                                Box(modifier = Modifier.weight(1f)) { CommandRegionalActivityCard() }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    CommandRegionalActivityCard(
+                                        regionSources = buildList {
+                                            products.forEach { add(it.originAr) }
+                                            managedUsers.forEach { add(it.regionAr) }
+                                            groupDeals.forEach { add(it.regionAr) }
+                                            contracts.forEach { add(it.regionAr) }
+                                            machinery.forEach { add(it.regionAr) }
+                                            coldHubs.forEach { add(it.regionAr) }
+                                            flashAuctions.forEach { add(it.regionAr) }
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             CommandVerificationQueueCard(
@@ -287,7 +299,19 @@ fun AdminCommandCenterScreen(
                     auditLog = auditLog,
                     onOpenExport = { showExportModal = true },
                     onUpdateFlags = callbacks.onUpdateFeatureFlags,
-                    regionalCard = { CommandRegionalActivityCard() },
+                    regionalCard = {
+                        CommandRegionalActivityCard(
+                            regionSources = buildList {
+                                products.forEach { add(it.originAr) }
+                                managedUsers.forEach { add(it.regionAr) }
+                                groupDeals.forEach { add(it.regionAr) }
+                                contracts.forEach { add(it.regionAr) }
+                                machinery.forEach { add(it.regionAr) }
+                                coldHubs.forEach { add(it.regionAr) }
+                                flashAuctions.forEach { add(it.regionAr) }
+                            },
+                        )
+                    },
                 )
             }
         }
@@ -776,11 +800,41 @@ private fun CommandVerificationQueueCard(pendingCount: Int, tadlaApproved: Boole
 }
 
 @Composable
-private fun CommandRegionalActivityCard() {
+private fun CommandRegionalActivityCard(regionSources: List<String> = emptyList()) {
+    val computed = remember(regionSources) {
+        if (regionSources.isEmpty()) {
+            commandRegionalActivity
+        } else {
+            val counts = MoroccanRegions.allTwelve.associateWith { region ->
+                regionSources.count { MoroccanRegions.matches(it, region) }
+            }
+            val total = counts.values.sum().coerceAtLeast(1)
+            counts.entries
+                .filter { it.value > 0 }
+                .sortedByDescending { it.value }
+                .map { (region, count) ->
+                    RegionalActivityItem(region, ((count * 100f) / total).toInt().coerceIn(1, 100))
+                }
+                .ifEmpty { commandRegionalActivity }
+        }
+    }
+    val coveredCount = remember(regionSources) {
+        MoroccanRegions.allTwelve.count { r -> regionSources.any { MoroccanRegions.matches(it, r) } }
+    }
     Surface(shape = RoundedCornerShape(24.dp), color = SurfaceLowest, border = BorderStroke(1.dp, OutlineVariantSheet.copy(alpha = 0.4f)), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("النشاط حسب الجهات", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
-            commandRegionalActivity.forEach { item ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("النشاط حسب الجهات", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimarySheet)
+                Surface(shape = RoundedCornerShape(999.dp), color = PrimarySoft) {
+                    Text(
+                        text = "$coveredCount / 12 جهة",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold),
+                        color = PrimaryHarvest,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            computed.forEach { item ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(item.regionAr, style = MaterialTheme.typography.bodyMedium, color = TextPrimarySheet)

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.FlashAuction
+import com.example.model.MoroccanRegions
 import com.example.state.formatMad
 import com.example.ui.theme.*
 import com.example.util.rememberVoiceReadout
@@ -46,6 +47,10 @@ fun FlashAuctionsScreen(
     var weightInput by remember { mutableStateOf("150") }
     var startPriceInput by remember { mutableStateOf("900") }
     var hoursInput by remember { mutableStateOf("6") }
+    var selectedRegion by remember { mutableStateOf(MoroccanRegions.ALL) }
+    val filteredAuctions = remember(auctions, selectedRegion) {
+        auctions.filter { MoroccanRegions.matches(it.regionAr, selectedRegion) }
+    }
 
     activeBidAuction?.let { auc ->
         val minBid = auc.currentBidMad + 50.0
@@ -181,7 +186,23 @@ fun FlashAuctionsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(auctions, key = { it.id }) { auc ->
+            item {
+                NationalRegionFilterRow(
+                    selectedRegion = selectedRegion,
+                    onSelectRegion = { selectedRegion = it },
+                )
+            }
+            if (filteredAuctions.isEmpty()) {
+                item {
+                    Text(
+                        text = "لا توجد مزادات سريعة مفتوحة في جهة $selectedRegion حالياً.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+            items(filteredAuctions, key = { it.id }) { auc ->
                 val hrs = auc.minutesRemaining / 60
                 val mins = auc.minutesRemaining % 60
                 Surface(

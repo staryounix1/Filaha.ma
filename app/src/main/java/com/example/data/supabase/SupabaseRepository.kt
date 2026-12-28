@@ -1339,13 +1339,19 @@ class SupabaseRepository(
         val backendRole: String,
         val isAdmin: Boolean,
         val verificationStatus: VerificationStatus,
+        val accountStatus: AdminUserAccountStatus = AdminUserAccountStatus.ACTIVE,
+        val statusReasonAr: String = "",
     )
 
     suspend fun fetchProfileAccountMeta(): SupabaseResult<ProfileAccountMeta> {
         val uid = client.session?.userId ?: return SupabaseResult.Error("غير مسجل الدخول")
         val res = client.selectArray(
             table = "profiles",
-            queryParams = mapOf("select" to "role,is_verified,verification_status", "id" to "eq.$uid", "limit" to "1"),
+            queryParams = mapOf(
+                "select" to "role,is_verified,verification_status,account_status,status_reason_ar",
+                "id" to "eq.$uid",
+                "limit" to "1",
+            ),
         )
         return when (res) {
             is SupabaseResult.Success -> {
@@ -1355,11 +1361,20 @@ class SupabaseRepository(
                     raw = o?.optString("verification_status"),
                     isVerifiedFlag = o?.optBoolean("is_verified", false) == true,
                 )
+                val accountStatus = try {
+                    AdminUserAccountStatus.valueOf(
+                        o?.optString("account_status", "ACTIVE").orEmpty().ifBlank { "ACTIVE" }.uppercase()
+                    )
+                } catch (_: Exception) {
+                    AdminUserAccountStatus.ACTIVE
+                }
                 SupabaseResult.Success(
                     ProfileAccountMeta(
                         backendRole = rawRole,
                         isAdmin = rawRole == "ADMIN",
                         verificationStatus = status,
+                        accountStatus = accountStatus,
+                        statusReasonAr = o?.optString("status_reason_ar").orEmpty().takeIf { it != "null" }.orEmpty(),
                     )
                 )
             }
@@ -1559,6 +1574,7 @@ class SupabaseRepository(
                                 hasPackingStation = o.optBoolean("has_packing_station", true),
                                 phone = o.optString("phone"),
                                 certificationAr = o.optString("certification_ar", "ONSSA"),
+                                isActive = o.optBoolean("is_active", true),
                             )
                         )
                     }
@@ -1722,6 +1738,628 @@ class SupabaseRepository(
             is SupabaseResult.Error -> res
             SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
         }
+    }
+
+    // ------------------------------------------------------------------------
+    // Cooperative Growth, Trust & Smart Farming Cloud APIs
+    // ------------------------------------------------------------------------
+
+    suspend fun fetchGroupInputDeals(): SupabaseResult<List<GroupInputDeal>> {
+        val res = client.selectArray(
+            table = "group_input_deals",
+            queryParams = mapOf("select" to "*", "order" to "created_at.desc"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        val cat = try {
+                            InputCategory.valueOf(o.optString("category", "FERTILIZER"))
+                        } catch (_: Exception) {
+                            InputCategory.FERTILIZER
+                        }
+                        add(
+                            GroupInputDeal(
+                                id = o.optString("id"),
+                                titleAr = o.optString("title_ar"),
+                                supplierAr = o.optString("supplier_ar"),
+                                regionAr = o.optString("region_ar"),
+                                category = cat,
+                                unitAr = o.optString("unit_ar", "كيس 50 كغ"),
+                                marketPriceMad = o.optDouble("market_price_mad", 0.0),
+                                factoryPriceMad = o.optDouble("factory_price_mad", 0.0),
+                                targetQty = o.optInt("target_qty", 100),
+                                pledgedQty = o.optInt("pledged_qty", 0),
+                                participantsCount = o.optInt("participants_count", 0),
+                                deadlineLabel = o.optString("deadline_label", "خلال 5 أيام"),
+                                isOpen = o.optBoolean("is_open", true),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun joinGroupInputDealAtomic(dealId: String, quantity: Int): SupabaseResult<Pair<Int, Int>> {
+        if (client.session == null) return SupabaseResult.Error("يرجى تسجيل الدخول أولاً")
+        val res = client.rpc(
+            "join_group_input_deal_rpc",
+            JSONObject().apply {
+                put("p_deal_id", dealId)
+                put("p_quantity", quantity)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر الانضمام للصفقة"))
+                } else {
+                    SupabaseResult.Success(
+                        (obj?.optInt("pledged_qty", 0) ?: 0) to (obj?.optInt("participants_count", 0) ?: 0)
+                    )
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updateGroupInputDealOpen(dealId: String, isOpen: Boolean): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "group_input_deals",
+            queryParams = mapOf("id" to "eq.$dealId"),
+            body = JSONObject().put("is_open", isOpen),
+        )
+    }
+
+    suspend fun fetchPreHarvestContracts(): SupabaseResult<List<PreHarvestContract>> {
+        val res = client.selectArray(
+            table = "pre_harvest_contracts",
+            queryParams = mapOf("select" to "*", "order" to "created_at.desc"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        val freq = try {
+                            ContractFrequency.valueOf(o.optString("frequency", "WEEKLY"))
+                        } catch (_: Exception) {
+                            ContractFrequency.WEEKLY
+                        }
+                        val status = try {
+                            SupplyContractStatus.valueOf(o.optString("status", "OPEN"))
+                        } catch (_: Exception) {
+                            SupplyContractStatus.OPEN
+                        }
+                        add(
+                            PreHarvestContract(
+                                id = o.optString("id"),
+                                buyerNameAr = o.optString("buyer_name_ar"),
+                                farmerNameAr = o.optString("farmer_name_ar"),
+                                cropNameAr = o.optString("crop_name_ar"),
+                                qtyPerDeliveryKg = o.optInt("qty_per_delivery_kg", 0),
+                                agreedPricePerKgMad = o.optDouble("agreed_price_per_kg_mad", 0.0),
+                                frequency = freq,
+                                harvestDateLabel = o.optString("harvest_date_label"),
+                                regionAr = o.optString("region_ar"),
+                                status = status,
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun insertPreHarvestContract(contract: PreHarvestContract): SupabaseResult<Unit> {
+        val uid = client.session?.userId ?: return SupabaseResult.Error("يرجى تسجيل الدخول أولاً")
+        val body = JSONObject().apply {
+            put("id", contract.id)
+            put("created_by", uid)
+            put("buyer_name_ar", contract.buyerNameAr)
+            put("farmer_name_ar", contract.farmerNameAr)
+            put("crop_name_ar", contract.cropNameAr)
+            put("qty_per_delivery_kg", contract.qtyPerDeliveryKg)
+            put("agreed_price_per_kg_mad", contract.agreedPricePerKgMad)
+            put("frequency", contract.frequency.name)
+            put("harvest_date_label", contract.harvestDateLabel)
+            put("region_ar", contract.regionAr)
+            put("status", contract.status.name)
+        }
+        return client.insert("pre_harvest_contracts", body)
+    }
+
+    suspend fun updatePreHarvestContractStatus(contractId: String, status: SupplyContractStatus): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "pre_harvest_contracts",
+            queryParams = mapOf("id" to "eq.$contractId"),
+            body = JSONObject().put("status", status.name),
+        )
+    }
+
+    suspend fun fetchMachineryListings(): SupabaseResult<List<MachineryListing>> {
+        val res = client.selectArray(
+            table = "machinery_listings",
+            queryParams = mapOf("select" to "*", "order" to "region_ar.asc"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        val type = try {
+                            MachineryType.valueOf(o.optString("type", "TRACTOR"))
+                        } catch (_: Exception) {
+                            MachineryType.TRACTOR
+                        }
+                        add(
+                            MachineryListing(
+                                id = o.optString("id"),
+                                titleAr = o.optString("title_ar"),
+                                type = type,
+                                ownerNameAr = o.optString("owner_name_ar"),
+                                ownerPhone = o.optString("owner_phone"),
+                                regionAr = o.optString("region_ar"),
+                                pricePerDayMad = o.optDouble("price_per_day_mad", 0.0),
+                                pricePerHaMad = o.optDouble("price_per_ha_mad", 0.0),
+                                specsAr = o.optString("specs_ar"),
+                                rating = o.optDouble("rating", 4.8),
+                                available = o.optBoolean("available", true),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun fetchMachineryBookings(): SupabaseResult<List<MachineryBooking>> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.selectArray(
+            table = "machinery_bookings",
+            queryParams = mapOf("select" to "*", "order" to "created_at.desc"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        add(
+                            MachineryBooking(
+                                id = o.optString("id"),
+                                listingId = o.optString("listing_id"),
+                                listingTitleAr = o.optString("listing_id"),
+                                unitLabel = o.optString("unit_label"),
+                                quantity = o.optInt("quantity", 1),
+                                totalMad = o.optDouble("total_mad", 0.0),
+                                dateLabel = o.optString("date_label"),
+                                statusAr = o.optString("status_ar", "مؤكد مبدئياً"),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun bookMachineryAtomic(
+        listingId: String,
+        unitLabel: String,
+        quantity: Int,
+        dateLabel: String,
+    ): SupabaseResult<Pair<String, Double>> {
+        if (client.session == null) return SupabaseResult.Error("يرجى تسجيل الدخول للحجز")
+        val res = client.rpc(
+            "book_machinery_rpc",
+            JSONObject().apply {
+                put("p_listing_id", listingId)
+                put("p_unit_label", unitLabel)
+                put("p_quantity", quantity)
+                put("p_date_label", dateLabel)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر إتمام حجز الآلية"))
+                } else {
+                    SupabaseResult.Success(
+                        (obj?.optString("id").orEmpty()) to (obj?.optDouble("total_mad", 0.0) ?: 0.0)
+                    )
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updateMachineryAvailable(listingId: String, available: Boolean): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "machinery_listings",
+            queryParams = mapOf("id" to "eq.$listingId"),
+            body = JSONObject().put("available", available),
+        )
+    }
+
+    suspend fun updateColdStorageHubActive(hubId: String, isActive: Boolean): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "cold_storage_hubs",
+            queryParams = mapOf("id" to "eq.$hubId"),
+            body = JSONObject().put("is_active", isActive),
+        )
+    }
+
+    suspend fun fetchFlashAuctions(): SupabaseResult<List<FlashAuction>> {
+        val res = client.selectArray(
+            table = "flash_auctions",
+            queryParams = mapOf("select" to "*", "order" to "ends_at.asc"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val now = System.currentTimeMillis()
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        val endsAtMillis = runCatching {
+                            val raw = o.optString("ends_at")
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && raw.isNotBlank()) {
+                                java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+                            } else {
+                                now + 4 * 3_600_000L
+                            }
+                        }.getOrDefault(now + 4 * 3_600_000L)
+                        val minutesRemaining = ((endsAtMillis - now) / 60_000L).toInt().coerceAtLeast(0)
+                        add(
+                            FlashAuction(
+                                id = o.optString("id"),
+                                cropNameAr = o.optString("crop_name_ar"),
+                                sellerNameAr = o.optString("seller_name_ar"),
+                                regionAr = o.optString("region_ar"),
+                                weightKg = o.optInt("weight_kg", 0),
+                                startPriceMad = o.optDouble("start_price_mad", 0.0),
+                                currentBidMad = o.optDouble("current_bid_mad", 0.0),
+                                highestBidderName = o.optString("highest_bidder_name"),
+                                bidsCount = o.optInt("bids_count", 0),
+                                minutesRemaining = minutesRemaining,
+                                urgencyNoteAr = o.optString("urgency_note_ar", "حصاد اليوم — تصفية سريعة"),
+                                isClosed = o.optBoolean("is_closed", false),
+                                isPaused = o.optBoolean("is_paused", false),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun placeFlashAuctionBidAtomic(
+        auctionId: String,
+        bidderName: String,
+        amountMad: Double,
+    ): SupabaseResult<Pair<Double, Int>> {
+        if (client.session == null) return SupabaseResult.Error("يرجى تسجيل الدخول للمزايدة")
+        val res = client.rpc(
+            "place_flash_auction_bid_rpc",
+            JSONObject().apply {
+                put("p_auction_id", auctionId)
+                put("p_bidder_name", bidderName)
+                put("p_amount_mad", amountMad)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر تسجيل المزايدة"))
+                } else {
+                    SupabaseResult.Success(
+                        (obj?.optDouble("current_bid_mad", amountMad) ?: amountMad) to
+                            (obj?.optInt("bids_count", 1) ?: 1)
+                    )
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updateFlashAuctionPaused(auctionId: String, isPaused: Boolean): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "flash_auctions",
+            queryParams = mapOf("id" to "eq.$auctionId"),
+            body = JSONObject().put("is_paused", isPaused),
+        )
+    }
+
+    suspend fun updateFlashAuctionClosed(auctionId: String, isClosed: Boolean): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        return client.patch(
+            table = "flash_auctions",
+            queryParams = mapOf("id" to "eq.$auctionId"),
+            body = JSONObject().put("is_closed", isClosed),
+        )
+    }
+
+    suspend fun extendFlashAuctionAsAdmin(auctionId: String, extraHours: Int = 2): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.rpc(
+            "admin_extend_flash_auction_rpc",
+            JSONObject().apply {
+                put("p_auction_id", auctionId)
+                put("p_extra_hours", extraHours)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر تمديد المزاد"))
+                } else {
+                    SupabaseResult.Success(Unit)
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun applyReferralCodeAtomic(referrerCode: String): SupabaseResult<Int> {
+        if (client.session == null) return SupabaseResult.Error("يرجى تسجيل الدخول لتفعيل كود الدعوة")
+        val res = client.rpc(
+            "apply_referral_code_rpc",
+            JSONObject().put("p_referrer_code", referrerCode),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر تفعيل كود الدعوة"))
+                } else {
+                    SupabaseResult.Success(obj?.optInt("discount_pct", 5) ?: 5)
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Persistent Platform Settings, Admin Users, Wholesale & Audit Logs
+    // ------------------------------------------------------------------------
+
+    suspend fun fetchPlatformSettings(): SupabaseResult<PlatformSettingsPayload> {
+        val res = client.selectArray(
+            table = "platform_settings",
+            queryParams = mapOf("select" to "*", "id" to "eq.default", "limit" to "1"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val o = res.data.optJSONObject(0)
+                    ?: return SupabaseResult.Success(PlatformSettingsPayload())
+                SupabaseResult.Success(
+                    PlatformSettingsPayload(
+                        featureFlags = AdminFeatureFlags(
+                            flashAuctionsEnabled = o.optBoolean("flash_auctions_enabled", true),
+                            groupInputBuyEnabled = o.optBoolean("group_input_buy_enabled", true),
+                            preHarvestContractsEnabled = o.optBoolean("pre_harvest_contracts_enabled", true),
+                            machineryRentalEnabled = o.optBoolean("machinery_rental_enabled", true),
+                            coldStorageEnabled = o.optBoolean("cold_storage_enabled", true),
+                            wholesalePricesEnabled = o.optBoolean("wholesale_prices_enabled", true),
+                            qrPassportEnabled = o.optBoolean("qr_passport_enabled", true),
+                            referralProgramEnabled = o.optBoolean("referral_program_enabled", true),
+                            simpleVoiceModeEnabled = o.optBoolean("simple_voice_mode_enabled", true),
+                            maintenanceModeEnabled = o.optBoolean("maintenance_mode_enabled", false),
+                        ),
+                        feeConfig = AdminFeeConfig(
+                            commissionPct = o.optDouble("commission_pct", 3.5),
+                            transportBaseFeeMad = o.optDouble("transport_base_fee_mad", 250.0),
+                            escrowHoldHours = o.optInt("escrow_hold_hours", 48),
+                            referralDiscountPct = o.optInt("referral_discount_pct", 5),
+                        ),
+                    )
+                )
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updatePlatformSettingsAsAdmin(
+        flags: AdminFeatureFlags,
+        fees: AdminFeeConfig,
+        auditActionAr: String = "تحديث إعدادات المنصة",
+        auditReasonAr: String = "",
+    ): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.rpc(
+            "admin_update_platform_settings_rpc",
+            JSONObject().apply {
+                put("p_flash_auctions_enabled", flags.flashAuctionsEnabled)
+                put("p_group_input_buy_enabled", flags.groupInputBuyEnabled)
+                put("p_pre_harvest_contracts_enabled", flags.preHarvestContractsEnabled)
+                put("p_machinery_rental_enabled", flags.machineryRentalEnabled)
+                put("p_cold_storage_enabled", flags.coldStorageEnabled)
+                put("p_wholesale_prices_enabled", flags.wholesalePricesEnabled)
+                put("p_qr_passport_enabled", flags.qrPassportEnabled)
+                put("p_referral_program_enabled", flags.referralProgramEnabled)
+                put("p_simple_voice_mode_enabled", flags.simpleVoiceModeEnabled)
+                put("p_maintenance_mode_enabled", flags.maintenanceModeEnabled)
+                put("p_commission_pct", fees.commissionPct)
+                put("p_transport_base_fee_mad", fees.transportBaseFeeMad)
+                put("p_escrow_hold_hours", fees.escrowHoldHours)
+                put("p_referral_discount_pct", fees.referralDiscountPct)
+                put("p_audit_action_ar", auditActionAr)
+                put("p_audit_reason_ar", auditReasonAr)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر حفظ الإعدادات"))
+                } else {
+                    SupabaseResult.Success(Unit)
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun fetchAdminUsers(): SupabaseResult<List<AdminManagedUser>> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.rpc("admin_list_users_rpc", JSONObject())
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val root = runCatching { JSONObject(res.data) }.getOrNull()
+                if (root != null && !root.optBoolean("ok", true)) {
+                    return SupabaseResult.Error(root.optString("error", "يتطلب صلاحيات الإدارة"))
+                }
+                val arr = root?.optJSONArray("items") ?: JSONArray()
+                val list = buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val status = try {
+                            AdminUserAccountStatus.valueOf(o.optString("account_status", "ACTIVE"))
+                        } catch (_: Exception) {
+                            AdminUserAccountStatus.ACTIVE
+                        }
+                        add(
+                            AdminManagedUser(
+                                id = o.optString("id"),
+                                nameAr = o.optString("name_ar", "مستخدم"),
+                                phone = o.optString("phone"),
+                                regionAr = o.optString("region_ar", "سوس ماسة"),
+                                role = UserRole.fromBackend(o.optString("role")) ?: UserRole.TRADER,
+                                verificationStatus = VerificationStatus.fromBackend(o.optString("verification_status")),
+                                status = status,
+                                rating = o.optDouble("rating", 4.8),
+                                ordersCount = o.optInt("orders_count", 0),
+                                statusReasonAr = o.optString("status_reason_ar"),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun updateAdminUserStatus(
+        userId: String,
+        status: AdminUserAccountStatus,
+        reasonAr: String,
+    ): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.rpc(
+            "admin_update_user_status_rpc",
+            JSONObject().apply {
+                put("p_user_id", userId)
+                put("p_status", status.name)
+                put("p_reason_ar", reasonAr)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val obj = runCatching { JSONObject(res.data) }.getOrNull()
+                if (obj != null && !obj.optBoolean("ok", true)) {
+                    SupabaseResult.Error(obj.optString("error", "تعذر تحديث حالة المستخدم"))
+                } else {
+                    SupabaseResult.Success(Unit)
+                }
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun fetchAdminAuditLogs(): SupabaseResult<List<AdminAuditEntry>> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.selectArray(
+            table = "admin_audit_logs",
+            queryParams = mapOf("select" to "*", "order" to "created_at.desc", "limit" to "60"),
+        )
+        return when (res) {
+            is SupabaseResult.Success -> {
+                val list = buildList {
+                    for (i in 0 until res.data.length()) {
+                        val o = res.data.optJSONObject(i) ?: continue
+                        add(
+                            AdminAuditEntry(
+                                id = o.optString("id"),
+                                actionLabelAr = o.optString("action_label_ar"),
+                                targetLabelAr = o.optString("target_label_ar"),
+                                reasonAr = o.optString("reason_ar"),
+                                timeLabel = o.optString("created_at").take(16).replace("T", " "),
+                            )
+                        )
+                    }
+                }
+                SupabaseResult.Success(list)
+            }
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun logAdminAudit(actionLabelAr: String, targetLabelAr: String, reasonAr: String = ""): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val res = client.rpc(
+            "admin_log_audit_rpc",
+            JSONObject().apply {
+                put("p_action_label_ar", actionLabelAr)
+                put("p_target_label_ar", targetLabelAr)
+                put("p_reason_ar", reasonAr)
+            },
+        )
+        return when (res) {
+            is SupabaseResult.Success -> SupabaseResult.Success(Unit)
+            is SupabaseResult.Error -> res
+            SupabaseResult.NotConfigured -> SupabaseResult.NotConfigured
+        }
+    }
+
+    suspend fun insertWholesalePriceAsAdmin(entry: WholesalePriceEntry): SupabaseResult<Unit> {
+        if (client.session == null) return SupabaseResult.Error("غير مسجل الدخول")
+        val body = JSONObject().apply {
+            put("id", entry.id)
+            put("city", entry.city.name)
+            put("crop_name_ar", entry.cropNameAr)
+            put("unit_ar", entry.unitAr)
+            put("min_price_mad", entry.minPriceMad)
+            put("max_price_mad", entry.maxPriceMad)
+            put("avg_price_mad", entry.avgPriceMad)
+            put("trend_percent", entry.trendPercent)
+            put("updated_label", entry.updatedLabel)
+        }
+        return client.insert("wholesale_market_prices", body)
     }
 
     // ------------------------------------------------------------------------

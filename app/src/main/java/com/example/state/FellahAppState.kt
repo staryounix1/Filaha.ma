@@ -141,6 +141,9 @@ data class FellahUiState(
     val adminFeatureFlags: AdminFeatureFlags = AdminFeatureFlags(),
     val adminFeeConfig: AdminFeeConfig = AdminFeeConfig(),
     val adminAuditLog: List<AdminAuditEntry> = defaultSampleAdminAuditLog(),
+    val currentUserAccountStatus: AdminUserAccountStatus = AdminUserAccountStatus.ACTIVE,
+    val currentUserStatusReasonAr: String = "",
+    val selectedNationalRegion: String = MoroccanRegions.ALL,
     val snackbarMessage: String? = null,
 ) {
     val isLiveCloudSession: Boolean
@@ -629,6 +632,61 @@ class FellahViewModel : ViewModel() {
                 }
                 else -> Unit
             }
+            // Public platform settings, growth catalogs & wholesale/cold storage (loaded for all users)
+            when (val cfgRes = supabase.fetchPlatformSettings()) {
+                is SupabaseResult.Success -> {
+                    _uiState.update { st ->
+                        st.copy(
+                            adminFeatureFlags = cfgRes.data.featureFlags,
+                            adminFeeConfig = cfgRes.data.feeConfig,
+                        )
+                    }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val dealsRes = supabase.fetchGroupInputDeals()) {
+                is SupabaseResult.Success -> if (dealsRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(groupInputDeals = dealsRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val contractsRes = supabase.fetchPreHarvestContracts()) {
+                is SupabaseResult.Success -> if (contractsRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(preHarvestContracts = contractsRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val machRes = supabase.fetchMachineryListings()) {
+                is SupabaseResult.Success -> if (machRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(machineryListings = machRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val aucRes = supabase.fetchFlashAuctions()) {
+                is SupabaseResult.Success -> if (aucRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(flashAuctions = aucRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val wpRes = supabase.fetchWholesalePrices()) {
+                is SupabaseResult.Success -> if (wpRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(wholesalePrices = wpRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
+            when (val hubRes = supabase.fetchColdStorageHubs()) {
+                is SupabaseResult.Success -> if (hubRes.data.isNotEmpty()) {
+                    _uiState.update { it.copy(coldStorageHubs = hubRes.data) }
+                    syncedAny = true
+                }
+                else -> Unit
+            }
             if (supabase.currentSession != null) {
                 val prevOrderStatuses = _uiState.value.orders.associate { it.id to it.status }
                 val prevIncomingIds = _uiState.value.incomingOrders.map { it.id }.toSet()
@@ -643,10 +701,25 @@ class FellahViewModel : ViewModel() {
                                 isAdminAccount = meta.isAdmin,
                                 userRole = if (!meta.isAdmin && resolvedProfileRole != null) resolvedProfileRole else st.userRole,
                                 verificationStatus = meta.verificationStatus,
+                                currentUserAccountStatus = meta.accountStatus,
+                                currentUserStatusReasonAr = meta.statusReasonAr,
                                 vehicleProfile = st.vehicleProfile.copy(isVerified = meta.verificationStatus == VerificationStatus.VERIFIED),
                             )
                         }
                         syncedAny = true
+                    }
+                    else -> Unit
+                }
+                when (val mbRes = supabase.fetchMachineryBookings()) {
+                    is SupabaseResult.Success -> if (mbRes.data.isNotEmpty()) {
+                        val titleById = _uiState.value.machineryListings.associate { it.id to it.titleAr }
+                        _uiState.update { st ->
+                            st.copy(
+                                machineryBookings = mbRes.data.map { b ->
+                                    b.copy(listingTitleAr = titleById[b.listingId] ?: b.listingTitleAr)
+                                }
+                            )
+                        }
                     }
                     else -> Unit
                 }
@@ -657,6 +730,18 @@ class FellahViewModel : ViewModel() {
                     }
                     when (val admWdRes = supabase.fetchAdminPendingWithdrawals()) {
                         is SupabaseResult.Success -> _uiState.update { it.copy(adminPendingWithdrawals = admWdRes.data) }
+                        else -> Unit
+                    }
+                    when (val usersRes = supabase.fetchAdminUsers()) {
+                        is SupabaseResult.Success -> if (usersRes.data.isNotEmpty()) {
+                            _uiState.update { it.copy(adminManagedUsers = usersRes.data) }
+                        }
+                        else -> Unit
+                    }
+                    when (val logsRes = supabase.fetchAdminAuditLogs()) {
+                        is SupabaseResult.Success -> if (logsRes.data.isNotEmpty()) {
+                            _uiState.update { it.copy(adminAuditLog = logsRes.data) }
+                        }
                         else -> Unit
                     }
                 }
@@ -1344,6 +1429,8 @@ class FellahViewModel : ViewModel() {
                 it.copy(
                     isLoggedIn = false,
                     isAdminAccount = false,
+                    currentUserAccountStatus = AdminUserAccountStatus.ACTIVE,
+                    currentUserStatusReasonAr = "",
                     authUserId = null,
                     otpCodeSent = false,
                     realtimeConnected = false,
@@ -3919,7 +4006,43 @@ class FellahViewModel : ViewModel() {
         }
     }
 
+    fun selectNationalRegion(region: String) {
+        _uiState.update { it.copy(selectedNationalRegion = region) }
+    }
+
+    private fun isCurrentUserBlockedFromAction(isBidAction: Boolean = false): Boolean {
+        val st = _uiState.value
+        if (st.isAdminAccount) return false
+        return when (st.currentUserAccountStatus) {
+            AdminUserAccountStatus.BANNED -> {
+                showMessage(st.currentUserStatusReasonAr.ifBlank { "حسابك محظور حالياً من تنفيذ هذه العملية." })
+                true
+            }
+            AdminUserAccountStatus.SUSPENDED -> {
+                showMessage(st.currentUserStatusReasonAr.ifBlank { "حسابك معلق مؤقتاً ولا يمكنك تنفيذ هذه العملية." })
+                true
+            }
+            AdminUserAccountStatus.BID_RESTRICTED -> {
+                if (isBidAction) {
+                    showMessage(st.currentUserStatusReasonAr.ifBlank { "حسابك مقيد عن المزايدة حالياً." })
+                    true
+                } else false
+            }
+            AdminUserAccountStatus.ACTIVE -> false
+        }
+    }
+
     fun joinGroupInputDeal(dealId: String, qty: Int) {
+        if (!_uiState.value.adminFeatureFlags.groupInputBuyEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("خدمة الشراء الجماعي متوقفة مؤقتاً للصيانة.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction()) return
+        val deal = _uiState.value.groupInputDeals.firstOrNull { it.id == dealId } ?: return
+        if (!deal.isOpen) {
+            showMessage("تم إغلاق هذا العرض الجماعي.")
+            return
+        }
         val safeQty = qty.coerceAtLeast(1)
         _uiState.update { st ->
             st.copy(
@@ -3935,6 +4058,24 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم تسجيل انضمامك للطلب الجماعي (+$safeQty) بثمن المصنع ✓",
             )
         }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.joinGroupInputDealAtomic(dealId, safeQty)) {
+                    is SupabaseResult.Success -> {
+                        val (pledged, participants) = res.data
+                        _uiState.update { st ->
+                            st.copy(
+                                groupInputDeals = st.groupInputDeals.map { d ->
+                                    if (d.id == dealId) d.copy(pledgedQty = pledged, participantsCount = participants) else d
+                                }
+                            )
+                        }
+                    }
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    SupabaseResult.NotConfigured -> Unit
+                }
+            }
+        }
     }
 
     fun createPreHarvestContract(
@@ -3946,6 +4087,11 @@ class FellahViewModel : ViewModel() {
         harvestDateLabel: String,
         region: String,
     ) {
+        if (!_uiState.value.adminFeatureFlags.preHarvestContractsEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("خدمة العقود الموسمية متوقفة مؤقتاً.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction()) return
         val contract = PreHarvestContract(
             id = "phc_${System.currentTimeMillis()}",
             buyerNameAr = buyerName,
@@ -3964,9 +4110,18 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم حفظ العقد الموسمي لمحصول $cropName ✓",
             )
         }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.insertPreHarvestContract(contract)) {
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun updateContractStatus(contractId: String, status: SupplyContractStatus) {
+        val target = _uiState.value.preHarvestContracts.firstOrNull { it.id == contractId }
         _uiState.update { st ->
             st.copy(
                 preHarvestContracts = st.preHarvestContracts.map { c ->
@@ -3975,16 +4130,34 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم تحديث حالة العقد: ${status.labelAr}",
             )
         }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updatePreHarvestContractStatus(contractId, status)
+                if (_uiState.value.isAdminAccount && target != null) {
+                    supabase.logAdminAudit("تحديث حالة عقد (${status.labelAr})", target.cropNameAr)
+                }
+            }
+        }
     }
 
     fun bookMachinery(listing: MachineryListing, byHectare: Boolean, qty: Int, dateLabel: String) {
+        if (!_uiState.value.adminFeatureFlags.machineryRentalEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("خدمة كراء الآليات متوقفة مؤقتاً.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction()) return
+        if (!listing.available) {
+            showMessage("هذه الآلية غير متاحة للحجز حالياً.")
+            return
+        }
         val safeQty = qty.coerceAtLeast(1)
+        val unitLabel = if (byHectare) "هكتار" else "يوم"
         val unitRate = if (byHectare) listing.pricePerHaMad else listing.pricePerDayMad
         val booking = MachineryBooking(
             id = "mb_${System.currentTimeMillis()}",
             listingId = listing.id,
             listingTitleAr = listing.titleAr,
-            unitLabel = if (byHectare) "هكتار" else "يوم",
+            unitLabel = unitLabel,
             quantity = safeQty,
             totalMad = unitRate * safeQty,
             dateLabel = dateLabel,
@@ -3995,10 +4168,39 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم حجز ${listing.type.labelAr} بقيمة ${formatMad(booking.totalMad)} ✓",
             )
         }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.bookMachineryAtomic(listing.id, unitLabel, safeQty, dateLabel)) {
+                    is SupabaseResult.Success -> {
+                        val (remoteId, totalMad) = res.data
+                        if (remoteId.isNotBlank()) {
+                            _uiState.update { st ->
+                                st.copy(
+                                    machineryBookings = st.machineryBookings.map { b ->
+                                        if (b.id == booking.id) b.copy(id = remoteId, totalMad = totalMad) else b
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    SupabaseResult.NotConfigured -> Unit
+                }
+            }
+        }
     }
 
     fun placeAuctionBid(auctionId: String, amountMad: Double) {
+        if (!_uiState.value.adminFeatureFlags.flashAuctionsEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("خدمة المزادات السريعة متوقفة مؤقتاً.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction(isBidAction = true)) return
         val target = _uiState.value.flashAuctions.firstOrNull { it.id == auctionId } ?: return
+        if (target.isClosed || target.isPaused) {
+            showMessage("المزاد متوقف أو مغلق حالياً.")
+            return
+        }
         if (amountMad <= target.currentBidMad) {
             showMessage("يجب أن يكون العرض أعلى من ${formatMad(target.currentBidMad)}")
             return
@@ -4018,9 +4220,32 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم تسجيل مزايدتك بمبلغ ${formatMad(amountMad)} ✓",
             )
         }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.placeFlashAuctionBidAtomic(auctionId, bidder, amountMad)) {
+                    is SupabaseResult.Success -> {
+                        val (serverBid, serverCount) = res.data
+                        _uiState.update { st ->
+                            st.copy(
+                                flashAuctions = st.flashAuctions.map { a ->
+                                    if (a.id == auctionId) a.copy(currentBidMad = serverBid, bidsCount = serverCount) else a
+                                }
+                            )
+                        }
+                    }
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    SupabaseResult.NotConfigured -> Unit
+                }
+            }
+        }
     }
 
     fun createFlashAuction(cropName: String, weightKg: Int, startPriceMad: Double, hoursLeft: Int, region: String) {
+        if (!_uiState.value.adminFeatureFlags.flashAuctionsEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("خدمة المزادات السريعة متوقفة مؤقتاً.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction()) return
         val auction = FlashAuction(
             id = "auc_${System.currentTimeMillis()}",
             cropNameAr = cropName,
@@ -4042,8 +4267,14 @@ class FellahViewModel : ViewModel() {
     }
 
     fun redeemReferralCode(rawCode: String) {
+        if (!_uiState.value.adminFeatureFlags.referralProgramEnabled && !_uiState.value.isAdminAccount) {
+            showMessage("برنامج الولاء والإحالة متوقف مؤقتاً.")
+            return
+        }
+        if (isCurrentUserBlockedFromAction()) return
         val code = rawCode.trim().uppercase()
         val ref = _uiState.value.referralSummary
+        val discountPct = _uiState.value.adminFeeConfig.referralDiscountPct
         if (code.length < 4) {
             showMessage("أدخل كود إحالة صحيح")
             return
@@ -4060,12 +4291,20 @@ class FellahViewModel : ViewModel() {
             it.copy(
                 referralSummary = ref.copy(
                     invitedCount = ref.invitedCount + 1,
-                    commissionDiscountPct = (ref.commissionDiscountPct + 5).coerceAtMost(35),
+                    commissionDiscountPct = (ref.commissionDiscountPct + discountPct).coerceAtMost(35),
                     earnedDiscountsCount = ref.earnedDiscountsCount + 1,
                     redeemedCodes = ref.redeemedCodes + code,
                 ),
-                snackbarMessage = "تم تفعيل كود الإحالة $code وإضافة خصم 5% على العمولة ✓",
+                snackbarMessage = "تم تفعيل كود الإحالة $code وإضافة خصم $discountPct% على العمولة ✓",
             )
+        }
+        if (supabase.currentSession != null && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.applyReferralCodeAtomic(code)) {
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    else -> Unit
+                }
+            }
         }
     }
 
@@ -4087,7 +4326,15 @@ class FellahViewModel : ViewModel() {
             timeLabel = "الآن",
         )
         _uiState.update { st ->
-            st.copy(adminAuditLog = (listOf(entry) + st.adminAuditLog).take(30))
+            st.copy(adminAuditLog = (listOf(entry) + st.adminAuditLog).take(60))
+        }
+    }
+
+    private fun persistAuditInCloud(actionLabel: String, targetLabel: String, reason: String = "") {
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.logAdminAudit(actionLabel, targetLabel, reason)
+            }
         }
     }
 
@@ -4107,7 +4354,16 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم تحديث حالة ${target.nameAr}: ${newStatus.labelAr}",
             )
         }
-        appendAuditEntry("تغيير حالة مستخدم (${newStatus.labelAr})", target.nameAr, reason)
+        val label = "تغيير حالة مستخدم (${newStatus.labelAr})"
+        appendAuditEntry(label, target.nameAr, reason)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.updateAdminUserStatus(userId, newStatus, reason)) {
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun toggleAuctionPaused(auctionId: String) {
@@ -4121,20 +4377,33 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = if (nextPaused) "تم إيقاف المزاد مؤقتاً" else "تم استئناف المزاد",
             )
         }
-        appendAuditEntry(if (nextPaused) "إيقاف مزاد مؤقت" else "استئناف مزاد", target.cropNameAr)
+        val label = if (nextPaused) "إيقاف مزاد مؤقت" else "استئناف مزاد"
+        appendAuditEntry(label, target.cropNameAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updateFlashAuctionPaused(auctionId, nextPaused)
+                supabase.logAdminAudit(label, target.cropNameAr)
+            }
+        }
     }
 
     fun extendAuctionTime(auctionId: String, extraMinutes: Int = 120) {
         val target = _uiState.value.flashAuctions.firstOrNull { it.id == auctionId } ?: return
+        val extraHours = (extraMinutes / 60).coerceAtLeast(1)
         _uiState.update { st ->
             st.copy(
                 flashAuctions = st.flashAuctions.map { a ->
                     if (a.id == auctionId) a.copy(minutesRemaining = a.minutesRemaining + extraMinutes, isClosed = false) else a
                 },
-                snackbarMessage = "تم تمديد وقت المزاد +${extraMinutes / 60} ساعة",
+                snackbarMessage = "تم تمديد وقت المزاد +$extraHours ساعة",
             )
         }
-        appendAuditEntry("تمديد مزاد (+${extraMinutes / 60} س)", target.cropNameAr)
+        appendAuditEntry("تمديد مزاد (+$extraHours س)", target.cropNameAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.extendFlashAuctionAsAdmin(auctionId, extraHours)
+            }
+        }
     }
 
     fun toggleAuctionClosed(auctionId: String) {
@@ -4148,7 +4417,14 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = if (nextClosed) "تم إغلاق المزاد" else "تم إعادة فتح المزاد",
             )
         }
-        appendAuditEntry(if (nextClosed) "إغلاق مزاد" else "إعادة فتح مزاد", target.cropNameAr)
+        val label = if (nextClosed) "إغلاق مزاد" else "إعادة فتح مزاد"
+        appendAuditEntry(label, target.cropNameAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updateFlashAuctionClosed(auctionId, nextClosed)
+                supabase.logAdminAudit(label, target.cropNameAr)
+            }
+        }
     }
 
     fun toggleGroupDealOpen(dealId: String) {
@@ -4162,7 +4438,14 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = if (nextOpen) "تم فتح عرض الشراء الجماعي" else "تم إغلاق عرض الشراء الجماعي",
             )
         }
-        appendAuditEntry(if (nextOpen) "فتح شراء جماعي" else "إغلاق شراء جماعي", target.titleAr)
+        val label = if (nextOpen) "فتح شراء جماعي" else "إغلاق شراء جماعي"
+        appendAuditEntry(label, target.titleAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updateGroupInputDealOpen(dealId, nextOpen)
+                supabase.logAdminAudit(label, target.titleAr)
+            }
+        }
     }
 
     fun toggleMachineryAvailable(listingId: String) {
@@ -4176,7 +4459,14 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = if (nextAvail) "تم تفعيل الآلية للكراء" else "تم تعطيل الآلية مؤقتاً",
             )
         }
-        appendAuditEntry(if (nextAvail) "تفعيل آلية" else "تعطيل آلية", target.titleAr)
+        val label = if (nextAvail) "تفعيل آلية" else "تعطيل آلية"
+        appendAuditEntry(label, target.titleAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updateMachineryAvailable(listingId, nextAvail)
+                supabase.logAdminAudit(label, target.titleAr)
+            }
+        }
     }
 
     fun toggleColdStorageHubActive(hubId: String) {
@@ -4190,7 +4480,14 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = if (nextActive) "تم تفعيل محطة التبريد" else "تم تعطيل محطة التبريد",
             )
         }
-        appendAuditEntry(if (nextActive) "تفعيل محطة تبريد" else "تعطيل محطة تبريد", target.nameAr)
+        val label = if (nextActive) "تفعيل محطة تبريد" else "تعطيل محطة تبريد"
+        appendAuditEntry(label, target.nameAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.updateColdStorageHubActive(hubId, nextActive)
+                supabase.logAdminAudit(label, target.nameAr)
+            }
+        }
     }
 
     fun adminAddWholesalePrice(city: WholesaleMarketCity, cropName: String, avgPriceMad: Double) {
@@ -4215,32 +4512,60 @@ class FellahViewModel : ViewModel() {
                 snackbarMessage = "تم تحديث سعر الجملة: $cleanCrop (${String.format(Locale.US, "%.2f", avgPriceMad)} د.م)",
             )
         }
-        appendAuditEntry("تحديث مؤشر الجملة", "$cleanCrop • ${city.labelAr}")
+        val target = "$cleanCrop • ${city.labelAr}"
+        appendAuditEntry("تحديث مؤشر الجملة", target)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                supabase.insertWholesalePriceAsAdmin(entry)
+                supabase.logAdminAudit("تحديث مؤشر الجملة", target)
+            }
+        }
     }
 
     fun updateAdminFeatureFlags(update: (AdminFeatureFlags) -> AdminFeatureFlags, labelAr: String, enabled: Boolean) {
+        val nextFlags = update(_uiState.value.adminFeatureFlags)
+        val currentFees = _uiState.value.adminFeeConfig
+        val actionLabel = if (enabled) "تفعيل ميزة" else "تعطيل ميزة"
         _uiState.update { st ->
             st.copy(
-                adminFeatureFlags = update(st.adminFeatureFlags),
+                adminFeatureFlags = nextFlags,
                 snackbarMessage = if (enabled) "تم تفعيل: $labelAr" else "تم تعطيل: $labelAr",
             )
         }
-        appendAuditEntry(if (enabled) "تفعيل ميزة" else "تعطيل ميزة", labelAr)
+        appendAuditEntry(actionLabel, labelAr)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.updatePlatformSettingsAsAdmin(nextFlags, currentFees, actionLabel, labelAr)) {
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun updateAdminFeeConfig(config: AdminFeeConfig) {
+        val safeConfig = config.copy(
+            commissionPct = config.commissionPct.coerceIn(0.0, 20.0),
+            transportBaseFeeMad = config.transportBaseFeeMad.coerceIn(0.0, 5000.0),
+            escrowHoldHours = config.escrowHoldHours.coerceIn(6, 240),
+            referralDiscountPct = config.referralDiscountPct.coerceIn(0, 50),
+        )
+        val reason = "عمولة ${String.format(Locale.US, "%.1f", safeConfig.commissionPct)}% • ضمان ${safeConfig.escrowHoldHours} س"
         _uiState.update { st ->
             st.copy(
-                adminFeeConfig = config.copy(
-                    commissionPct = config.commissionPct.coerceIn(0.0, 20.0),
-                    transportBaseFeeMad = config.transportBaseFeeMad.coerceIn(0.0, 5000.0),
-                    escrowHoldHours = config.escrowHoldHours.coerceIn(6, 240),
-                    referralDiscountPct = config.referralDiscountPct.coerceIn(0, 50),
-                ),
+                adminFeeConfig = safeConfig,
                 snackbarMessage = "تم حفظ إعدادات العمولات والضمان",
             )
         }
-        appendAuditEntry("تعديل رسوم المنصة", "عمولة ${String.format(Locale.US, "%.1f", config.commissionPct)}% • ضمان ${config.escrowHoldHours} س")
+        appendAuditEntry("تعديل رسوم المنصة", reason)
+        if (supabase.currentSession != null && _uiState.value.isAdminAccount && !_uiState.value.isOffline) {
+            viewModelScope.launch {
+                when (val res = supabase.updatePlatformSettingsAsAdmin(_uiState.value.adminFeatureFlags, safeConfig, "تعديل رسوم المنصة", reason)) {
+                    is SupabaseResult.Error -> showMessage(res.message)
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun showMessage(message: String) {
@@ -4316,6 +4641,12 @@ private fun defaultSampleColdStorageHubs(): List<ColdStorageHub> = listOf(
     ColdStorageHub("cs_meknes_1", "وحدة الأطلس للتبريد الفلاحي", "فاس - مكناس", "مكناس", 950, 210, "1°C إلى 8°C", 24.0, true, "+212535518890", "ONSSA معتمد"),
     ColdStorageHub("cs_casa_1", "مخزن الدار البيضاء اللوجستي المبرد", "الدار البيضاء - سطات", "عين السبع", 1800, 520, "-2°C إلى 6°C", 32.0, true, "+212522664410", "ONSSA / BRC"),
     ColdStorageHub("cs_berkane_1", "تعاونية الشرق لتبريد الحوامض", "الجهة الشرقية", "بركان", 800, 190, "2°C إلى 7°C", 22.0, true, "+212536612345", "ONSSA / GlobalG.A.P"),
+    ColdStorageHub("cs_marrakech_1", "محطة تانسيفت للتبريد الفلاحي", "مراكش - آسفي", "مراكش", 900, 280, "1°C إلى 7°C", 25.0, true, "+212524312210", "ONSSA معتمد"),
+    ColdStorageHub("cs_tangier_1", "وحدة اللوكوس لتبريد الفواكه الحمراء", "طنجة - تطوان - الحسيمة", "العرائش", 1100, 310, "0°C إلى 5°C", 29.0, true, "+212539914455", "ONSSA / GlobalG.A.P"),
+    ColdStorageHub("cs_rabat_1", "منصة الغرب للتخزين والتلفيف", "الرباط - سلا - القنيطرة", "القنيطرة", 1000, 350, "1°C إلى 6°C", 26.0, true, "+212537368012", "ONSSA"),
+    ColdStorageHub("cs_benimellal_1", "تعاونية تادلة للتبريد والفرز", "بني ملال - خنيفرة", "الفقيه بن صالح", 850, 260, "2°C إلى 8°C", 23.0, true, "+212523437011", "ONSSA"),
+    ColdStorageHub("cs_draa_1", "وحدة واحة درعة لتبريد التمور", "درعة - تافيلالت", "الرشيدية", 650, 220, "0°C إلى 4°C", 21.0, true, "+212535574218", "ONSSA معتمد"),
+    ColdStorageHub("cs_dakhla_1", "محطة الداخلة اللوجستية المبردة", "الداخلة - وادي الذهب", "الداخلة", 700, 250, "-1°C إلى 5°C", 30.0, true, "+212528893100", "ONSSA / BRC"),
 )
 
 private fun defaultSampleDisputes(): List<EscrowDispute> = listOf(

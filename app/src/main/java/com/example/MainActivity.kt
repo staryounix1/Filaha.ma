@@ -506,7 +506,31 @@ fun FellahMarketApp(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (state.currentScreen) {
+            val isAdminRoute = state.currentScreen in setOf(
+                FellahScreen.ADMIN_LOGIN,
+                FellahScreen.ADMIN_DASHBOARD,
+                FellahScreen.ADMIN_GOVERNANCE,
+            )
+            val isAccountBlocked = state.isLoggedIn && !state.isAdminAccount &&
+                state.currentUserAccountStatus in setOf(
+                    AdminUserAccountStatus.BANNED,
+                    AdminUserAccountStatus.SUSPENDED,
+                )
+            val showMaintenance = state.adminFeatureFlags.maintenanceModeEnabled &&
+                !state.isAdminAccount && !isAdminRoute
+
+            if (showMaintenance) {
+                PlatformMaintenanceScreen(
+                    onRetrySync = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
+                )
+            } else if (isAccountBlocked && !isAdminRoute) {
+                AccountRestrictedScreen(
+                    status = state.currentUserAccountStatus,
+                    reasonAr = state.currentUserStatusReasonAr,
+                    onSignOut = viewModel::signOut,
+                    onRetrySync = { viewModel.syncFromSupabaseIfConfigured(showFeedback = true, context = context) },
+                )
+            } else when (state.currentScreen) {
                 FellahScreen.WELCOME -> WelcomeScreen(
                     selectedRole = state.userRole,
                     selectedLanguage = state.selectedLanguage,
@@ -1221,7 +1245,9 @@ fun FellahMarketApp(
                     onBack = viewModel::navigateBack,
                 )
 
-                FellahScreen.WHOLESALE_PRICES -> WholesalePricesScreen(
+                FellahScreen.WHOLESALE_PRICES -> if (!state.adminFeatureFlags.wholesalePricesEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("أسعار أسواق الجملة", onBack = viewModel::navigateBack)
+                } else WholesalePricesScreen(
                     prices = state.wholesalePrices,
                     myProducts = if (state.authUserId != null) {
                         state.products.filter { it.sellerId == state.authUserId }
@@ -1230,7 +1256,9 @@ fun FellahMarketApp(
                     onRefresh = viewModel::refreshWholesalePrices,
                 )
 
-                FellahScreen.COLD_STORAGE -> ColdStorageScreen(
+                FellahScreen.COLD_STORAGE -> if (!state.adminFeatureFlags.coldStorageEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("التبريد والتلفيف", onBack = viewModel::navigateBack)
+                } else ColdStorageScreen(
                     hubs = state.coldStorageHubs,
                     bookings = state.coldStorageBookings,
                     onBookStorage = viewModel::bookColdStorage,
@@ -1261,13 +1289,17 @@ fun FellahMarketApp(
                     onBack = viewModel::navigateBack,
                 )
 
-                FellahScreen.GROUP_INPUT_BUY -> GroupInputBuyScreen(
+                FellahScreen.GROUP_INPUT_BUY -> if (!state.adminFeatureFlags.groupInputBuyEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("الشراء الجماعي للمدخلات", onBack = viewModel::navigateBack)
+                } else GroupInputBuyScreen(
                     deals = state.groupInputDeals,
                     onJoinDeal = viewModel::joinGroupInputDeal,
                     onBack = viewModel::navigateBack,
                 )
 
-                FellahScreen.PRE_HARVEST_CONTRACTS -> PreHarvestContractsScreen(
+                FellahScreen.PRE_HARVEST_CONTRACTS -> if (!state.adminFeatureFlags.preHarvestContractsEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("العقود الموسمية", onBack = viewModel::navigateBack)
+                } else PreHarvestContractsScreen(
                     contracts = state.preHarvestContracts,
                     userName = state.userName,
                     defaultRegion = state.selectedRegion,
@@ -1276,7 +1308,9 @@ fun FellahMarketApp(
                     onBack = viewModel::navigateBack,
                 )
 
-                FellahScreen.MACHINERY_RENTAL -> MachineryRentalScreen(
+                FellahScreen.MACHINERY_RENTAL -> if (!state.adminFeatureFlags.machineryRentalEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("كراء الآليات الفلاحية", onBack = viewModel::navigateBack)
+                } else MachineryRentalScreen(
                     listings = state.machineryListings,
                     bookings = state.machineryBookings,
                     onBookMachinery = viewModel::bookMachinery,
@@ -1284,7 +1318,9 @@ fun FellahMarketApp(
                     onShowMessage = viewModel::showMessage,
                 )
 
-                FellahScreen.QR_PASSPORT -> QrPassportScreen(
+                FellahScreen.QR_PASSPORT -> if (!state.adminFeatureFlags.qrPassportEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("بطاقة التتبع QR وONSSA", onBack = viewModel::navigateBack)
+                } else QrPassportScreen(
                     products = state.products,
                     farmerRegion = state.selectedRegion,
                     farmerName = state.userName,
@@ -1292,7 +1328,9 @@ fun FellahMarketApp(
                     onShowMessage = viewModel::showMessage,
                 )
 
-                FellahScreen.FLASH_AUCTIONS -> FlashAuctionsScreen(
+                FellahScreen.FLASH_AUCTIONS -> if (!state.adminFeatureFlags.flashAuctionsEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("المزاد اليومي السريع", onBack = viewModel::navigateBack)
+                } else FlashAuctionsScreen(
                     auctions = state.flashAuctions,
                     defaultRegion = state.selectedRegion,
                     onPlaceBid = viewModel::placeAuctionBid,
@@ -1301,7 +1339,9 @@ fun FellahMarketApp(
                     onShowMessage = viewModel::showMessage,
                 )
 
-                FellahScreen.REFERRAL_LOYALTY -> ReferralLoyaltyScreen(
+                FellahScreen.REFERRAL_LOYALTY -> if (!state.adminFeatureFlags.referralProgramEnabled && !state.isAdminAccount) {
+                    FeaturePausedScreen("برنامج الولاء والإحالة", onBack = viewModel::navigateBack)
+                } else ReferralLoyaltyScreen(
                     summary = state.referralSummary,
                     onRedeemCode = viewModel::redeemReferralCode,
                     onBack = viewModel::navigateBack,

@@ -921,3 +921,44 @@ data class AdminAuditEntry(
     val reasonAr: String = "",
     val timeLabel: String = "الآن",
 )
+
+data class PlatformSettingsPayload(
+    val featureFlags: AdminFeatureFlags = AdminFeatureFlags(),
+    val feeConfig: AdminFeeConfig = AdminFeeConfig(),
+)
+
+object MoroccanRegions {
+    const val ALL = "كل الجهات"
+
+    val allTwelve: List<String> = listOf(
+        "سوس ماسة",
+        "مراكش - آسفي",
+        "الدار البيضاء - سطات",
+        "الرباط - سلا - القنيطرة",
+        "فاس - مكناس",
+        "طنجة - تطوان - الحسيمة",
+        "الجهة الشرقية",
+        "بني ملال - خنيفرة",
+        "درعة - تافيلالت",
+        "كلميم - واد نون",
+        "العيون - الساقية الحمراء",
+        "الداخلة - وادي الذهب",
+    )
+
+    val filterOptions: List<String> = listOf(ALL) + allTwelve
+
+    /** Normalizes hyphen/prefix variations (e.g. "جهة سوس ماسة - تارودانت") to match a canonical region. */
+    fun matches(candidate: String, selectedRegion: String): Boolean {
+        if (selectedRegion.isBlank() || selectedRegion == ALL) return true
+        val normCandidate = candidate.replace("جهة ", "").replace(" - ", " ").replace("-", " ").trim()
+        val normSelected = selectedRegion.replace("جهة ", "").replace(" - ", " ").replace("-", " ").trim()
+        if (normCandidate.contains(normSelected, ignoreCase = true)) return true
+        val primaryToken = normSelected.split(" ").firstOrNull().orEmpty()
+        return primaryToken.length >= 3 && normCandidate.contains(primaryToken, ignoreCase = true)
+    }
+
+    fun canonicalOf(raw: String): String {
+        return allTwelve.firstOrNull { matches(raw, it) } ?: raw.ifBlank { "سوس ماسة" }
+    }
+}
+
