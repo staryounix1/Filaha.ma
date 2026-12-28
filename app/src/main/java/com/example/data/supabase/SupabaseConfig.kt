@@ -8,11 +8,14 @@ import com.example.BuildConfig
  */
 object SupabaseConfig {
 
+    private fun cleanSecret(raw: String): String =
+        raw.trim().trim('"', '\'').trim()
+
     val baseUrl: String
-        get() = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
+        get() = cleanSecret(BuildConfig.SUPABASE_URL).trimEnd('/')
 
     val anonKey: String
-        get() = BuildConfig.SUPABASE_ANON_KEY.trim()
+        get() = cleanSecret(BuildConfig.SUPABASE_ANON_KEY)
 
     val isConfigured: Boolean
         get() {
@@ -28,7 +31,7 @@ object SupabaseConfig {
         }
 
     val googleWebClientId: String
-        get() = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+        get() = cleanSecret(BuildConfig.GOOGLE_WEB_CLIENT_ID)
 
     val isGoogleSignInConfigured: Boolean
         get() {

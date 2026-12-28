@@ -45,14 +45,44 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
-            printf 'SUPABASE_URL=%s\nSUPABASE_ANON_KEY=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > .env
-            if [ -n "$GOOGLE_WEB_CLIENT_ID" ]; then
-              printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID" >> .env
-            fi
-            echo "Created .env from repository secrets."
+          rm -f .env
+          touch .env
+          SUPABASE_URL_CLEAN=$(printf '%s' "$SUPABASE_URL" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          SUPABASE_ANON_KEY_CLEAN=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          GOOGLE_WEB_CLIENT_ID_CLEAN=$(printf '%s' "$GOOGLE_WEB_CLIENT_ID" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+          if [ -n "$SUPABASE_URL_CLEAN" ]; then
+            printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL_CLEAN" >> .env
+            echo "SUPABASE_URL: SET"
           else
-            echo "SUPABASE_URL / SUPABASE_ANON_KEY secrets not set; using .env.example defaults."
+            echo "SUPABASE_URL: MISSING"
+          fi
+
+          if [ -n "$SUPABASE_ANON_KEY_CLEAN" ]; then
+            printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY_CLEAN" >> .env
+            echo "SUPABASE_ANON_KEY: SET"
+          else
+            echo "SUPABASE_ANON_KEY: MISSING"
+          fi
+
+          if [ -n "$GOOGLE_WEB_CLIENT_ID_CLEAN" ]; then
+            printf 'GOOGLE_WEB_CLIENT_ID=%s\n' "$GOOGLE_WEB_CLIENT_ID_CLEAN" >> .env
+            echo "GOOGLE_WEB_CLIENT_ID: SET"
+            case "$GOOGLE_WEB_CLIENT_ID_CLEAN" in
+              *.apps.googleusercontent.com|*.apps.googleusercontent.com\"|*.apps.googleusercontent.com\')
+                echo "GOOGLE_WEB_CLIENT_ID format: OK (.apps.googleusercontent.com)"
+                ;;
+              *)
+                echo "::warning::GOOGLE_WEB_CLIENT_ID does not end with .apps.googleusercontent.com"
+                ;;
+            esac
+          else
+            echo "GOOGLE_WEB_CLIENT_ID: MISSING"
+          fi
+
+          if [ ! -s .env ]; then
+            rm -f .env
+            echo "No secrets set; using .env.example defaults."
           fi
 
       - name: Prepare signing keystore
