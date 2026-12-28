@@ -541,16 +541,22 @@ fun FellahMarketApp(
                             com.example.data.supabase.SupabaseConfig.isGoogleSignInConfigured
                         ) {
                             autoOneTapTried = true
-                            val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(
+                            kotlinx.coroutines.delay(450L)
+                            when (val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(
                                 context = context,
                                 autoTrigger = true,
-                            )
-                            if (outcome is com.example.util.GoogleSignInOutcome.Success) {
-                                viewModel.signInWithGoogleIdToken(
-                                    idToken = outcome.idToken,
-                                    rawNonce = outcome.rawNonce,
-                                    displayNameHint = outcome.displayName,
-                                )
+                            )) {
+                                is com.example.util.GoogleSignInOutcome.Success -> {
+                                    viewModel.signInWithGoogleIdToken(
+                                        idToken = outcome.idToken,
+                                        rawNonce = outcome.rawNonce,
+                                        displayNameHint = outcome.displayName,
+                                    )
+                                }
+                                is com.example.util.GoogleSignInOutcome.Error -> {
+                                    viewModel.setAuthError(outcome.messageAr)
+                                }
+                                com.example.util.GoogleSignInOutcome.Cancelled -> Unit
                             }
                         }
                     }

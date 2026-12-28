@@ -57,9 +57,13 @@ class SupabaseClient(
 
     private fun Request.Builder.applySupabaseHeaders(useUserToken: Boolean = true): Request.Builder {
         val anon = SupabaseConfig.anonKey
-        val bearer = if (useUserToken) session?.accessToken ?: anon else anon
+        val userToken = if (useUserToken) session?.accessToken else null
         header("apikey", anon)
-        header("Authorization", "Bearer $bearer")
+        if (!userToken.isNullOrBlank()) {
+            header("Authorization", "Bearer $userToken")
+        } else if (anon.isNotBlank() && !anon.startsWith("sb_publishable_")) {
+            header("Authorization", "Bearer $anon")
+        }
         header("Content-Type", "application/json")
         return this
     }

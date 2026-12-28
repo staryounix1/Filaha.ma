@@ -54,6 +54,14 @@ jobs:
           if [ -n "$SUPABASE_URL_CLEAN" ]; then
             printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL_CLEAN" >> .env
             echo "SUPABASE_URL: SET"
+            case "$SUPABASE_URL_CLEAN" in
+              https://*|\"https://*|'https://*)
+                echo "SUPABASE_URL format: OK (https://)"
+                ;;
+              *)
+                echo "::warning::SUPABASE_URL does not start with https://"
+                ;;
+            esac
           else
             echo "SUPABASE_URL: MISSING"
           fi
@@ -61,6 +69,12 @@ jobs:
           if [ -n "$SUPABASE_ANON_KEY_CLEAN" ]; then
             printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY_CLEAN" >> .env
             echo "SUPABASE_ANON_KEY: SET"
+            KEY_LEN=${#SUPABASE_ANON_KEY_CLEAN}
+            if [ "$KEY_LEN" -ge 20 ]; then
+              echo "SUPABASE_ANON_KEY format: OK (length >= 20)"
+            else
+              echo "::warning::SUPABASE_ANON_KEY looks too short (< 20 chars)"
+            fi
           else
             echo "SUPABASE_ANON_KEY: MISSING"
           fi

@@ -543,6 +543,14 @@ private fun translateAuthError(raw: String): String {
             "محاولات كثيرة جداً. يرجى الانتظار دقيقة ثم المحاولة مجدداً."
         msg.contains("unable to resolve host") || msg.contains("failed to connect") || msg.contains("timeout") ->
             "تعذر الاتصال بالإنترنت أو خادم Supabase. تحقق من اتصالك."
+        msg.contains("nonce") ->
+            "فشل التحقق من nonce بين Google وSupabase: تأكد من تحديث Supabase وإعداد مزوّد Google بشكل صحيح. ($raw)"
+        msg.contains("unacceptable audience") || msg.contains("invalid audience") ->
+            "معرّف Google Client ID لا يطابق إعدادات Supabase: أدخل نفس Web Client ID في الجهتين. ($raw)"
+        msg.contains("provider is not enabled") || msg.contains("unsupported provider") ->
+            "مزوّد Google غير مفعّل في لوحة Supabase (Authentication → Providers → Google)."
+        msg.contains("bad_id_token") || msg.contains("id_token") ->
+            "رفض خادم Supabase رمز Google ID Token: تحقق من Web Client ID وإعدادات مزوّد Google. ($raw)"
         else -> raw.ifBlank { "حدث خطأ غير متوقع أثناء المصادقة. حاول مرة أخرى." }
     }
 }
@@ -589,14 +597,15 @@ class FellahViewModel : ViewModel() {
 
     fun syncFromSupabaseIfConfigured(showFeedback: Boolean = false, context: Context? = null) {
         if (!supabase.isConfigured) {
+            val reason = SupabaseConfig.missingConfigReasonAr ?: "بانتظار إعداد مفاتيح Supabase"
             _uiState.update {
                 it.copy(
                     supabaseConfigured = false,
-                    supabaseStatusText = "بانتظار إعداد مفاتيح Supabase",
+                    supabaseStatusText = reason,
                 )
             }
             if (showFeedback) {
-                showMessage("أضف SUPABASE_URL و SUPABASE_ANON_KEY في لوحة Secrets لتفعيل المزامنة")
+                showMessage("$reason — تأكد من إضافتها في GitHub Secrets وإعادة البناء")
             }
             return
         }

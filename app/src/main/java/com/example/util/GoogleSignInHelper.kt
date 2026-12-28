@@ -1,7 +1,11 @@
 package com.example.util
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Base64
+import android.util.Log
+import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -15,6 +19,8 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import java.security.MessageDigest
 import java.security.SecureRandom
+
+private const val TAG = "FellahGoogleSignIn"
 
 sealed interface GoogleSignInOutcome {
     data class Success(
@@ -48,7 +54,8 @@ object GoogleSignInHelper {
                 )
             }
         }
-        val credentialManager = CredentialManager.create(context)
+        val hostContext = context.findActivity() ?: context
+        val credentialManager = CredentialManager.create(hostContext)
         val rawNonce = generateRawNonce()
         val hashedNonce = sha256Hex(rawNonce)
 
@@ -66,32 +73,53 @@ object GoogleSignInHelper {
         return try {
             val response = credentialManager.getCredential(
                 request = oneTapRequest,
-                context = context,
+                context = hostContext,
             )
             extractOutcome(response.credential, rawNonce)
-        } catch (_: GetCredentialCancellationException) {
-            GoogleSignInOutcome.Cancelled
-        } catch (_: NoCredentialException) {
+        } catch (e: GetCredentialCancellationException) {
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "One Tap cancelled (auto=$autoTrigger): $rawMsg")
+            if (!autoTrigger && isNonUserCancelError(rawMsg)) {
+                requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
+            } else {
+                GoogleSignInOutcome.Cancelled
+            }
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "One Tap no credential (auto=$autoTrigger): ${e.errorMessage}")
             if (autoTrigger) {
-                // Stay silent on automatic One Tap prompt if no previously authorized account exists.
                 GoogleSignInOutcome.Cancelled
             } else {
                 // 2. Fallback to explicit Sign in with Google native sheet when user clicks the button.
-                requestExplicitGoogleSheet(credentialManager, context, rawNonce, hashedNonce)
+                requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
             }
-        } catch (_: GoogleIdTokenParsingException) {
+        } catch (e: GoogleIdTokenParsingException) {
+            Log.e(TAG, "Invalid Google ID token", e)
             GoogleSignInOutcome.Error("رمز المصادقة من Google غير صالح.")
         } catch (e: GetCredentialException) {
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "One Tap error (auto=$autoTrigger, type=${e.type}): $rawMsg", e)
             if (autoTrigger) {
-                GoogleSignInOutcome.Cancelled
+                if (isConfigError(rawMsg)) {
+                    GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
+                } else {
+                    GoogleSignInOutcome.Cancelled
+                }
             } else {
-                GoogleSignInOutcome.Error(e.errorMessage?.toString() ?: "تعذر تسجيل الدخول عبر Google.")
+                // Retry once with explicit Google Sign-In sheet when One Tap fails for non-cancel reasons.
+                val fallback = requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
+                if (fallback is GoogleSignInOutcome.Cancelled && rawMsg.isNotBlank()) {
+                    GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
+                } else {
+                    fallback
+                }
             }
         } catch (e: Exception) {
+            val rawMsg = e.message.orEmpty()
+            Log.e(TAG, "One Tap unexpected error (auto=$autoTrigger): $rawMsg", e)
             if (autoTrigger) {
                 GoogleSignInOutcome.Cancelled
             } else {
-                GoogleSignInOutcome.Error(e.message ?: "تعذر تسجيل الدخول عبر Google.")
+                GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.javaClass.simpleName))
             }
         }
     }
@@ -117,36 +145,102 @@ object GoogleSignInHelper {
                 context = context,
             )
             extractOutcome(response.credential, rawNonce)
-        } catch (_: GetCredentialCancellationException) {
-            GoogleSignInOutcome.Cancelled
-        } catch (_: NoCredentialException) {
-            GoogleSignInOutcome.Error("لا يوجد حساب Google جاهز على هذا الجهاز. أضف حساباً أو تأكد من SHA-1.")
-        } catch (_: GoogleIdTokenParsingException) {
+        } catch (e: GetCredentialCancellationException) {
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "Explicit Google sheet cancelled: $rawMsg")
+            if (isNonUserCancelError(rawMsg)) {
+                GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
+            } else {
+                GoogleSignInOutcome.Cancelled
+            }
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "Explicit Google sheet no credential: ${e.errorMessage}")
+            GoogleSignInOutcome.Error(
+                "تعذر إتمام اختيار حساب Google على هذا الجهاز. تحقق من تطابق SHA-1 وحزمة falah.ma في Google Cloud Console."
+            )
+        } catch (e: GoogleIdTokenParsingException) {
+            Log.e(TAG, "Explicit Google sheet token parse error", e)
             GoogleSignInOutcome.Error("رمز المصادقة من Google غير صالح.")
         } catch (e: GetCredentialException) {
-            GoogleSignInOutcome.Error(e.errorMessage?.toString() ?: "تعذر تسجيل الدخول عبر Google.")
+            val rawMsg = e.errorMessage?.toString().orEmpty()
+            Log.w(TAG, "Explicit Google sheet error (type=${e.type}): $rawMsg", e)
+            GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
         } catch (e: Exception) {
-            GoogleSignInOutcome.Error(e.message ?: "تعذر تسجيل الدخول عبر Google.")
+            val rawMsg = e.message.orEmpty()
+            Log.e(TAG, "Explicit Google sheet unexpected error: $rawMsg", e)
+            GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.javaClass.simpleName))
         }
     }
 
     private fun extractOutcome(
-        credential: androidx.credentials.Credential,
+        credential: Credential,
         rawNonce: String,
     ): GoogleSignInOutcome {
         return if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {
             val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
-            GoogleSignInOutcome.Success(
-                idToken = googleCred.idToken,
-                rawNonce = rawNonce,
-                displayName = googleCred.displayName.orEmpty(),
-                email = googleCred.id,
-            )
+            if (googleCred.idToken.isBlank()) {
+                GoogleSignInOutcome.Error("لم يتم استلام رمز ID Token من Google.")
+            } else {
+                GoogleSignInOutcome.Success(
+                    idToken = googleCred.idToken,
+                    rawNonce = rawNonce,
+                    displayName = googleCred.displayName.orEmpty(),
+                    email = googleCred.id,
+                )
+            }
         } else {
-            GoogleSignInOutcome.Error("تعذر قراءة بيانات حساب Google.")
+            GoogleSignInOutcome.Error("تعذر قراءة بيانات حساب Google (${credential.type}).")
         }
+    }
+
+    private fun isConfigError(rawMsg: String): Boolean {
+        val m = rawMsg.lowercase()
+        return m.contains("28444") ||
+            m.contains("developer console") ||
+            m.contains("developer_error") ||
+            m.contains("reauth") ||
+            m.contains("invalid") ||
+            m.contains("client") ||
+            m.contains("sha") ||
+            m.contains("package") ||
+            m.contains("not set up") ||
+            m.contains("configuration") ||
+            m.contains("failed to get id token")
+    }
+
+    private fun isNonUserCancelError(rawMsg: String): Boolean {
+        if (rawMsg.isBlank()) return false
+        val m = rawMsg.lowercase()
+        if (m.contains("cancelled by the user") || m.contains("canceled by the user") || m.contains("user cancel")) {
+            return false
+        }
+        return isConfigError(rawMsg) ||
+            m.contains("error") ||
+            m.contains("failed") ||
+            m.contains("exception") ||
+            m.contains("timeout")
+    }
+
+    private fun formatCredentialErrorAr(rawMsg: String, type: String): String {
+        val m = rawMsg.lowercase()
+        return when {
+            m.contains("28444") || m.contains("developer console") || m.contains("developer_error") || m.contains("not set up") ->
+                "إعدادات Google OAuth غير مطابقة للتطبيق: تحقق من بصمة SHA-1 (للمفتاح الذي بُني به الـ APK) واسم الحزمة falah.ma، ثم تأكد من استخدام Web Client ID. ($rawMsg)"
+            m.contains("network") || m.contains("timeout") ->
+                "تعذر الاتصال بخدمات Google. تحقق من اتصال الإنترنت."
+            rawMsg.isNotBlank() ->
+                "تعذر تسجيل الدخول عبر Google: $rawMsg"
+            else ->
+                "تعذر تسجيل الدخول عبر Google ($type)."
+        }
+    }
+
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 
     private fun generateRawNonce(): String {

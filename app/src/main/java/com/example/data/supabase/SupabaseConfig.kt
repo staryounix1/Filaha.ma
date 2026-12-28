@@ -18,6 +18,9 @@ object SupabaseConfig {
         get() = cleanSecret(BuildConfig.SUPABASE_ANON_KEY)
 
     val isConfigured: Boolean
+        get() = missingConfigReasonAr == null
+
+    val missingConfigReasonAr: String?
         get() {
             val url = baseUrl
             val key = anonKey
@@ -27,7 +30,12 @@ object SupabaseConfig {
             val validKey = key.isNotBlank() &&
                 !key.contains("YOUR_SUPABASE_ANON_KEY", ignoreCase = true) &&
                 key.length >= 20
-            return validUrl && validKey
+            return when {
+                !validUrl && !validKey -> "SUPABASE_URL و SUPABASE_ANON_KEY غير مضبوطين"
+                !validUrl -> "SUPABASE_URL مفقود أو لا يبدأ بـ https://"
+                !validKey -> "SUPABASE_ANON_KEY مفقود أو غير مكتمل"
+                else -> null
+            }
         }
 
     val googleWebClientId: String
