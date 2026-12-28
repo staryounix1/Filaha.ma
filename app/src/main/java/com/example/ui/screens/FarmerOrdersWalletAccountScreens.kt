@@ -1329,52 +1329,6 @@ fun FarmerAccountScreen(
 
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
 
-                    // Supabase Sync Status
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 60.dp)
-                            .clickable { onSyncSupabase() }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = cs.primary)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "المزامنة مع Supabase",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = cs.onSurface,
-                                )
-                                Text(
-                                    text = if (supabaseSyncing) "جاري المزامنة..." else supabaseStatusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (supabaseConfigured) (if (isDark) cs.primaryContainer.copy(alpha = 0.5f) else PrimarySoft) else cs.errorContainer,
-                        ) {
-                            Text(
-                                text = if (supabaseSyncing) "..." else if (supabaseConfigured) "متصل" else "غير متصل",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (supabaseConfigured) (if (isDark) cs.onPrimaryContainer else PrimaryHarvest) else cs.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
-
                     // Support & Help
                     Row(
                         modifier = Modifier

@@ -399,20 +399,6 @@ fun ProfileScreen(
                     }
                     HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
                     TraderAccountRow(
-                        icon = Icons.Rounded.CloudSync,
-                        title = "المزامنة مع Supabase",
-                        trailingBadge = when {
-                            supabaseSyncing -> "جاري المزامنة..."
-                            supabaseConfigured -> "متصل"
-                            else -> "محلي"
-                        },
-                        trailingBadgeContainer = if (supabaseConfigured) cs.primary.copy(alpha = 0.14f) else cs.surfaceContainerHigh,
-                        trailingBadgeColor = if (supabaseConfigured) cs.primary else cs.onSurfaceVariant,
-                        onClick = onSyncSupabase,
-                        testTag = "trader_acc_supabase",
-                    )
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
-                    TraderAccountRow(
                         icon = Icons.Rounded.Insights,
                         title = "أسعار أسواق الجملة اليومية",
                         onClick = { onNavigate(FellahScreen.WHOLESALE_PRICES) },

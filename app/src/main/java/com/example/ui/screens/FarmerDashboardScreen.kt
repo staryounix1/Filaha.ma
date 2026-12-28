@@ -580,7 +580,7 @@ fun AddCropWizardScreen(
                     ) {
                         Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = OnWarningSoft, modifier = Modifier.size(18.dp))
                         Text(
-                            text = "أنت غير مسجّل الدخول بـ Supabase: سيُحفظ المحصول محلياً فقط حتى تسجّل الدخول لرفع الصور ونشره لجميع المشترين.",
+                            text = "أنت غير مسجّل الدخول: سيُحفظ المحصول محلياً فقط حتى تسجّل الدخول لرفع الصور ونشره لجميع المشترين.",
                             style = MaterialTheme.typography.labelSmall,
                             color = OnWarningSoft,
                         )

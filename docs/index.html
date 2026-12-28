@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>فلاح ماركت — Fellah Market</title>
+  <meta name="description" content="فلاح ماركت — سوق فلاحي مغربي رقمي يربط الفلاحين والتعاونيات بالتجار وأصحاب النقل مباشرة." />
+  <style>
+    :root {
+      --green: #1B6B3A;
+      --green-dark: #134D29;
+      --green-soft: #E8F3EC;
+      --bg: #F6F8F5;
+      --card: #FFFFFF;
+      --text: #1D241E;
+      --muted: #526055;
+      --border: #DCE5DD;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+    }
+    header {
+      background: linear-gradient(135deg, var(--green-dark), var(--green));
+      color: #fff;
+      padding: 48px 20px 42px;
+      text-align: center;
+    }
+    header .badge {
+      display: inline-block;
+      background: rgba(255,255,255,0.16);
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+    header h1 {
+      margin: 0 0 10px;
+      font-size: clamp(28px, 5vw, 40px);
+      font-weight: 800;
+    }
+    header p {
+      margin: 0 auto;
+      max-width: 620px;
+      font-size: 16px;
+      opacity: 0.94;
+    }
+    main {
+      max-width: 880px;
+      margin: -22px auto 40px;
+      padding: 0 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 16px rgba(27, 107, 58, 0.05);
+    }
+    h2 {
+      margin: 0 0 12px;
+      color: var(--green-dark);
+      font-size: 20px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 12px;
+    }
+    .feature {
+      background: var(--green-soft);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .feature strong {
+      display: block;
+      color: var(--green-dark);
+      margin-bottom: 4px;
+      font-size: 15px;
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .btn {
+      display: inline-block;
+      text-decoration: none;
+      background: var(--green);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 14px;
+    }
+    .btn.secondary {
+      background: var(--green-soft);
+      color: var(--green-dark);
+      border: 1px solid var(--border);
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 10px 16px 36px;
+    }
+    a { color: var(--green); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="badge">السوق الفلاحي الرقمي بالمغرب</div>
+    <h1>فلاح ماركت — Fellah Market</h1>
+    <p>منصة مغربية حديثة تربط الفلاحين والتعاونيات مباشرةً بالتجار وأصحاب النقل في جميع جهات المملكة الـ 12.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>عن التطبيق</h2>
+      <p>
+        يسهّل تطبيق <strong>فلاح ماركت</strong> (<code>falah.ma</code>) تسويق المحاصيل الفلاحية بالجملة،
+        وتنظيم الطلبات والشحن، والوصول إلى أسعار أسواق الجملة اليومية والخدمات الفلاحية المشتركة.
+      </p>
+      <div class="grid">
+        <div class="feature">
+          <strong>للفلاحين والتعاونيات</strong>
+          عرض المحاصيل، إدارة الكميات والطلبات، والمشاركة في الشراء الجماعي للمدخلات والعقود الموسمية.
+        </div>
+        <div class="feature">
+          <strong>للتجار والمشترين</strong>
+          اكتشاف المنتجات الطازجة حسب الجهة، تقديم الطلبات، والمشاركة في المزادات السريعة وتتبع الشحنات.
+        </div>
+        <div class="feature">
+          <strong>لأصحاب النقل</strong>
+          استقبال مهام التوصيل بين الجهات، تحديث حالة الرحلة، ومشاركة مسار الشحنة مع الأطراف المعنية.
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>الوثائق القانونية والدعم</h2>
+      <p>يمكنك الاطلاع على سياسة الخصوصية وشروط الاستخدام الخاصة بتطبيق فلاح ماركت عبر الروابط التالية:</p>
+      <div class="links">
+        <a class="btn" href="privacy.html">سياسة الخصوصية (Privacy Policy)</a>
+        <a class="btn secondary" href="terms.html">شروط الاستخدام (Terms of Service)</a>
+      </div>
+      <p style="margin-top:16px; color: var(--muted); font-size:14px;">
+        للدعم الفني أو طلب حذف الحساب والبيانات:
+        <a href="mailto:youness065220@gmail.com">youness065220@gmail.com</a>
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    © 2026 فلاح ماركت (Fellah Market) — <code>falah.ma</code>
+  </footer>
+</body>
+</html>

@@ -459,7 +459,7 @@ fun FellahMarketApp(
                             Text(
                                 text = when {
                                     hasPendingOutbox -> "بانتظار الرفع (${state.pendingOutboxCount}) — اضغط للمزامنة الآن"
-                                    liveMode -> "بيانات حية متزامنة • Supabase"
+                                    liveMode -> "متصل • تحديث فوري"
                                     else -> "وضع المعاينة المحلي (بيانات تجريبية)"
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -568,8 +568,6 @@ fun FellahMarketApp(
                         initialRememberMe = state.rememberMe,
                         authError = state.authError,
                         authLoading = state.authLoading,
-                        supabaseConfigured = com.example.data.supabase.SupabaseConfig.isConfigured,
-                        googleSignInConfigured = com.example.data.supabase.SupabaseConfig.isGoogleSignInConfigured,
                         googleAuthStageText = state.googleAuthStageText,
                         onRoleSelected = viewModel::setRole,
                         onLanguageSelected = viewModel::setLanguage,
@@ -582,7 +580,7 @@ fun FellahMarketApp(
                         onForgotPassword = { viewModel.openSheet(ActiveSheet.AuthSupport(AuthSupportTab.RESET)) },
                         onGoogleSignIn = {
                             viewModel.clearAuthError()
-                            viewModel.setGoogleAuthStage("فتح Google...")
+                            viewModel.setGoogleAuthStage("جاري الفتح...")
                             scope.launch {
                                 when (val outcome = com.example.util.GoogleSignInHelper.requestGoogleOneTap(context, autoTrigger = false)) {
                                     is com.example.util.GoogleSignInOutcome.Success -> {
@@ -594,13 +592,7 @@ fun FellahMarketApp(
                                         )
                                     }
                                     is com.example.util.GoogleSignInOutcome.Cancelled -> {
-                                        val detail = outcome.reason.trim().takeIf { it.isNotBlank() }
-                                        val msg = if (detail != null) {
-                                            "توقفت نافذة Google ($detail). إن لم تضغط رجوع، جرّب حساب youness065220@gmail.com أو تحقق من Test Users وSHA-1."
-                                        } else {
-                                            "أُغلقت نافذة Google دون إتمام الدخول. إن لم تضغط رجوع، جرّب حساب youness065220@gmail.com أو أضف الحساب في Test Users داخل Google Cloud."
-                                        }
-                                        viewModel.setAuthError(msg)
+                                        viewModel.setGoogleAuthStage(null)
                                     }
                                     is com.example.util.GoogleSignInOutcome.Error -> {
                                         viewModel.setAuthError(outcome.messageAr)
@@ -609,7 +601,7 @@ fun FellahMarketApp(
                             }
                         },
                         onOAuthUnavailable = { provider ->
-                            viewModel.showMessage("تسجيل الدخول عبر $provider يتطلب تفعيل OAuth في لوحة Supabase أولاً")
+                            viewModel.showMessage("تسجيل الدخول عبر $provider غير متاح حالياً، استخدم Google أو البريد الإلكتروني.")
                         },
                     )
                 }

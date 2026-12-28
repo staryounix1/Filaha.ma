@@ -156,7 +156,7 @@ object GoogleSignInHelper {
         } catch (e: NoCredentialException) {
             Log.w(TAG, "Explicit Google sheet no credential: ${e.errorMessage}")
             GoogleSignInOutcome.Error(
-                "تعذر إتمام اختيار حساب Google على هذا الجهاز. تحقق من Test Users وSHA-1 وحزمة falah.ma في Google Cloud Console."
+                "تعذر العثور على حساب Google جاهز على هذا الجهاز. حاول مجدداً أو استخدم البريد الإلكتروني."
             )
         } catch (e: GoogleIdTokenParsingException) {
             Log.e(TAG, "Explicit Google sheet token parse error", e)
@@ -228,16 +228,14 @@ object GoogleSignInHelper {
     private fun formatCredentialErrorAr(rawMsg: String, type: String): String {
         val m = rawMsg.lowercase()
         return when {
-            m.contains("28444") || m.contains("developer console") || m.contains("developer_error") || m.contains("not set up") ->
-                "إعدادات Google OAuth غير مطابقة للتطبيق: تحقق من بصمة SHA-1 (للمفتاح الذي بُني به الـ APK) واسم الحزمة falah.ma وWeb Client ID. ($rawMsg)"
             m.contains("access_denied") || m.contains("test user") ->
-                "هذا الحساب غير مسموح له بالدخول حالياً: أضفه إلى Test Users في Google Cloud أو جرّب حساب المالك. ($rawMsg)"
+                "تعذر تسجيل الدخول بهذا الحساب حالياً. يرجى المحاولة لاحقاً أو استخدام البريد الإلكتروني."
             m.contains("network") || m.contains("timeout") ->
                 "تعذر الاتصال بخدمات Google. تحقق من اتصال الإنترنت."
-            rawMsg.isNotBlank() ->
-                "تعذر تسجيل الدخول عبر Google: $rawMsg"
+            m.contains("28444") || m.contains("developer console") || m.contains("developer_error") || m.contains("not set up") ->
+                "خدمة الدخول عبر Google غير متاحة مؤقتاً. يرجى المحاولة لاحقاً."
             else ->
-                "تعذر تسجيل الدخول عبر Google ($type)."
+                "تعذر تسجيل الدخول عبر Google. حاول مرة أخرى."
         }
     }
 

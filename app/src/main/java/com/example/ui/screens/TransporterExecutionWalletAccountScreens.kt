@@ -178,7 +178,7 @@ fun TransporterTripExecutionScreen(
                             tint = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                         )
                         Text(
-                            text = "كل تحديث للحالة يرسل إشعاراً فورياً للفلاح والتاجر عبر Supabase.",
+                            text = "كل تحديث للحالة يرسل إشعاراً فورياً للفلاح والتاجر.",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                         )

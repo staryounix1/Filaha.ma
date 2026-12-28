@@ -36,14 +36,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.content.ClipData
-import android.content.ClipboardManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import com.example.R
 import com.example.model.UserRole
 import com.example.ui.theme.*
-import com.example.util.AppSigningInfoHelper
 
 /**
  * Screen _1: Fellah-Market Welcome / Auth Landing Screen.
@@ -56,8 +51,6 @@ fun WelcomeScreen(
     initialRememberMe: Boolean = true,
     authError: String? = null,
     authLoading: Boolean = false,
-    supabaseConfigured: Boolean = false,
-    googleSignInConfigured: Boolean = false,
     googleAuthStageText: String? = null,
     onRoleSelected: (UserRole) -> Unit,
     onLanguageSelected: (String) -> Unit,
@@ -468,16 +461,6 @@ fun WelcomeScreen(
                 }
 
                 if (!authError.isNullOrBlank()) {
-                    val isGoogleAuthError = authError.contains("Google", ignoreCase = true) ||
-                        authError.contains("SHA-1", ignoreCase = true) ||
-                        authError.contains("OAuth", ignoreCase = true) ||
-                        authError.contains("Test Users", ignoreCase = true)
-                    val ctx = LocalContext.current
-                    val signingInfo = remember(isGoogleAuthError) {
-                        if (isGoogleAuthError) AppSigningInfoHelper.getCurrentSigningSnapshot(ctx) else null
-                    }
-                    var shaCopied by remember(authError) { mutableStateOf(false) }
-
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = ErrorContainerLight,
@@ -487,62 +470,18 @@ fun WelcomeScreen(
                             .padding(vertical = 6.dp)
                             .testTag("welcome_error_banner"),
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = OnErrorContainerDark, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = authError,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = OnErrorContainerDark,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-
-                            if (signingInfo != null) {
-                                HorizontalDivider(color = ErrorRed.copy(alpha = 0.2f))
-                                Text(
-                                    text = "الحزمة: ${signingInfo.packageName}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = OnErrorContainerDark,
-                                )
-                                Text(
-                                    text = "SHA-1: ${signingInfo.sha1Fingerprint}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = OnErrorContainerDark,
-                                )
-                                TextButton(
-                                    onClick = {
-                                        val clipboard = ctx.getSystemService(ClipboardManager::class.java)
-                                        clipboard?.setPrimaryClip(
-                                            ClipData.newPlainText("SHA-1", signingInfo.sha1Fingerprint)
-                                        )
-                                        shaCopied = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("copy_sha1_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (shaCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                                        contentDescription = if (shaCopied) "تم نسخ بصمة SHA-1" else "نسخ بصمة SHA-1",
-                                        tint = OnErrorContainerDark,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (shaCopied) "تم نسخ SHA-1 ✓" else "نسخ SHA-1",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = OnErrorContainerDark,
-                                    )
-                                }
-                            }
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = OnErrorContainerDark, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = authError,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = OnErrorContainerDark,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                 }
@@ -638,55 +577,6 @@ fun WelcomeScreen(
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Text("Facebook", style = MaterialTheme.typography.labelLarge, color = Color(0xFF1877F2))
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = if (supabaseConfigured && googleSignInConfigured) {
-                        FarmGreenFixed.copy(alpha = 0.25f)
-                    } else {
-                        ErrorContainerLight.copy(alpha = 0.7f)
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        if (supabaseConfigured && googleSignInConfigured) {
-                            FarmGreenPrimary.copy(alpha = 0.25f)
-                        } else {
-                            ErrorRed.copy(alpha = 0.3f)
-                        },
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auth_readiness_pill"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (supabaseConfigured && googleSignInConfigured) {
-                                Icons.Rounded.CloudDone
-                            } else {
-                                Icons.Rounded.CloudOff
-                            },
-                            contentDescription = null,
-                            tint = if (supabaseConfigured && googleSignInConfigured) FarmGreenPrimary else OnErrorContainerDark,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = buildString {
-                                append(if (supabaseConfigured) "Supabase متصل" else "Supabase غير مهيأ")
-                                append("  •  ")
-                                append(if (googleSignInConfigured) "Google جاهز" else "Google غير مهيأ")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = if (supabaseConfigured && googleSignInConfigured) FarmGreenPrimary else OnErrorContainerDark,
-                        )
                     }
                 }
             }

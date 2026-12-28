@@ -1031,7 +1031,7 @@ fun TransporterLiveMapScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "مشاركة الموقع الحي (Supabase Realtime)",
+                                text = "مشاركة الموقع الحي",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (isDark) cs.onPrimaryContainer else PrimaryHarvest,
                             )
