@@ -534,9 +534,14 @@ fun FellahMarketApp(
             } else when (state.currentScreen) {
                 FellahScreen.WELCOME -> {
                     var autoOneTapTried by remember { mutableStateOf(false) }
-                    LaunchedEffect(state.isLoggedIn) {
+                    LaunchedEffect(state.isLoggedIn, state.suppressAutoOneTap) {
+                        if (state.suppressAutoOneTap && !state.isLoggedIn) {
+                            com.example.util.GoogleSignInHelper.clearCredentialState(context)
+                            return@LaunchedEffect
+                        }
                         if (!autoOneTapTried &&
                             !state.isLoggedIn &&
+                            !state.suppressAutoOneTap &&
                             com.example.data.supabase.SupabaseConfig.isConfigured &&
                             com.example.data.supabase.SupabaseConfig.isGoogleSignInConfigured
                         ) {

@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.util.Base64
 import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.Credential
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
@@ -40,6 +42,18 @@ sealed interface GoogleSignInOutcome {
  * when triggered manually by the user.
  */
 object GoogleSignInHelper {
+
+    suspend fun clearCredentialState(context: Context) {
+        try {
+            val hostContext = context.findActivity() ?: context
+            CredentialManager.create(hostContext)
+                .clearCredentialState(ClearCredentialStateRequest())
+        } catch (e: ClearCredentialException) {
+            Log.w(TAG, "clearCredentialState skipped: ${e.message}")
+        } catch (_: Exception) {
+            // Safe no-op on devices without Credential Manager provider
+        }
+    }
 
     suspend fun requestGoogleOneTap(
         context: Context,
@@ -107,7 +121,7 @@ object GoogleSignInHelper {
             } else {
                 // Retry once with explicit Google Sign-In sheet when One Tap fails for non-cancel reasons.
                 val fallback = requestExplicitGoogleSheet(credentialManager, hostContext, rawNonce, hashedNonce)
-                if (fallback is GoogleSignInOutcome.Cancelled && rawMsg.isNotBlank()) {
+                if (fallback is GoogleSignInOutcome.Cancelled && isConfigError(rawMsg)) {
                     GoogleSignInOutcome.Error(formatCredentialErrorAr(rawMsg, e.type))
                 } else {
                     fallback

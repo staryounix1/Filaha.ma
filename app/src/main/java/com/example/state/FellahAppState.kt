@@ -33,6 +33,7 @@ data class FellahUiState(
     val authError: String? = null,
     val authLoading: Boolean = false,
     val googleAuthStageText: String? = null,
+    val suppressAutoOneTap: Boolean = false,
     val products: List<Product> = FellahSampleData.products,
     val favoriteIds: Set<String> = setOf("p_tomato", "p_olive_oil"),
     val selectedCategoryId: String = "all",
@@ -1439,6 +1440,7 @@ class FellahViewModel : ViewModel() {
                 it.copy(
                     isLoggedIn = false,
                     isAdminAccount = false,
+                    suppressAutoOneTap = true,
                     currentUserAccountStatus = AdminUserAccountStatus.ACTIVE,
                     currentUserStatusReasonAr = "",
                     authUserId = null,
@@ -1647,6 +1649,7 @@ class FellahViewModel : ViewModel() {
                             st.copy(
                                 isLoggedIn = true,
                                 isAdminAccount = isAdmin,
+                                suppressAutoOneTap = false,
                                 authLoading = false,
                                 googleAuthStageText = null,
                                 supabaseSyncing = false,
